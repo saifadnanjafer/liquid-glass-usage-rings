@@ -1,0 +1,7 @@
+# Liquid Glass Usage Rings
+> Windows desktop widget: two click-through liquid-glass rings showing Claude (Max/Pro) and OpenAI Codex weekly usage left and time until reset.
+
+- Install: `irm https://raw.githubusercontent.com/saifadnanjafer/liquid-glass-usage-rings/main/install.ps1 | iex`
+- README: https://github.com/saifadnanjafer/liquid-glass-usage-rings#readme
+- Agent instructions: https://github.com/saifadnanjafer/liquid-glass-usage-rings/blob/main/AGENTS.md
+- Data sources: api.anthropic.com/api/oauth/usage (Claude), chatgpt.com/backend-api/wham/usage (Codex)
