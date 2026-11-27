@@ -28,7 +28,7 @@ def _font(px, bold=True):
     return ImageFont.load_default()
 
 MODE = 'clear'
-def tile(bbox, d, frac, color, big=False, top='', sub=''):
+def tile(bbox, d, frac, color, big=False, top='', sub='', tfrac=None):
     """bbox = screen box (x0,y0,x1,y1) of the tile area; d = circle diameter px."""
     W = bbox[2] - bbox[0]
     try: bg = ImageGrab.grab(bbox=bbox, all_screens=True).convert('RGB')
@@ -66,6 +66,16 @@ def tile(bbox, d, frac, color, big=False, top='', sub=''):
         for ang in (-90, -90 + ext):
             t = math.radians(ang); x = c + (r2 - w / 2) * math.cos(t); y = c + (r2 - w / 2) * math.sin(t)
             dr.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=color + (240,))
+    # thin inner ring = time left until the weekly reset (white)
+    if tfrac is not None:
+        w2 = max(1.2, d * .035) * SS; r3 = r2 - w * .5 - w2 * 1.6
+        dr.ellipse((c - r3, c - r3, c + r3, c + r3), outline=(255, 255, 255, 40), width=int(w2))
+        if tfrac > .003:
+            ext2 = 360 * min(tfrac, 1)
+            dr.arc((c - r3, c - r3, c + r3, c + r3), start=-90, end=-90 + ext2, fill=(255, 255, 255, 215), width=int(w2))
+            for ang in (-90, -90 + ext2):
+                q = math.radians(ang); x = c + (r3 - w2 / 2) * math.cos(q); y = c + (r3 - w2 / 2) * math.sin(q)
+                dr.ellipse((x - w2 / 2, y - w2 / 2, x + w2 / 2, y + w2 / 2), fill=(255, 255, 255, 215))
     # depth: soft inner light band (top-left) + soft inner shade (bottom-right), no hard outline
     yy, xx = np.mgrid[0:D, 0:D].astype(np.float32); rr = np.sqrt((xx - c) ** 2 + (yy - c) ** 2) / R
     band = np.clip(1 - np.abs(rr - .95) / .07, 0, 1) * (rr <= 1)

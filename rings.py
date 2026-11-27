@@ -132,7 +132,8 @@ class Rings:
         tiles = []
         for i, (p, l) in enumerate(vals):
             bx = x + i * (Wt + gap)
-            tiles.append(liquid.tile((bx, y, bx + Wt, y + Wt), d, None if p is None else 1 - p / 100, COL[i], big, short(l), '—' if p is None else f'{100 - p:.0f}% left'))
+            tf = None if l is None else max(0.0, min(1.0, l.total_seconds() / (7 * 86400)))
+            tiles.append(liquid.tile((bx, y, bx + Wt, y + Wt), d, None if p is None else 1 - p / 100, COL[i], big, short(l), '—' if p is None else f'{100 - p:.0f}% left', tfrac=tf))
         canvas = Image.new('RGBA', (W, H), (0, 0, 0, 0)); canvas.alpha_composite(tiles[0], (0, 0)); canvas.alpha_composite(tiles[1], (Wt + gap, 0))
         return canvas, x, y
     def render(s, big, animate=False):
