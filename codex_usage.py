@@ -19,7 +19,10 @@ def summary():
             out[k] = dict(pct=float(w.get('used_percent') or 0), window_h=secs / 3600, resets=rs)
     cr = d.get('credits') or {}
     out['credits'] = cr.get('balance')
+    out['approx_local_messages'] = cr.get('approx_local_messages')
     out['plan'] = d.get('plan_type')
+    out['limit_reached'] = bool(rl.get('limit_reached'))
+    out['reset_credits'] = (d.get('rate_limit_reset_credits') or {}).get('available_count')
     return out
 if __name__ == '__main__':
     try: print(json.dumps(fetch(), indent=1, default=str)[:1500]); print(summary())

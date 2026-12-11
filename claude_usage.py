@@ -19,16 +19,68 @@ def _refresh():
                        creationflags=0x08000000, cwd=os.path.dirname(__file__))
         return True
     except Exception: return False
+CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'claude_usage_cache.json')
+def _cached(max_age):
+    try:
+        c = json.load(open(CACHE, encoding='utf-8'))
+        if time.time() - c['t'] < max_age: return c['d']
+    except Exception: pass
+    return None
+LAST_AGE = 0  # seconds since the reading we returned was taken (0 = fresh)
+def raw():
+    """Full oauth/usage response (cached, 429-safe). Sets LAST_AGE."""
+    global LAST_AGE
+    LAST_AGE = 0
+    d = _fetch_raw()
+    try: LAST_AGE = max(0, time.time() - json.load(open(CACHE, encoding='utf-8'))['t'])
+    except Exception: pass
+    return d
+def plan():
+    """Plan name from the local login, e.g. 'Max 20x'. Nothing is sent anywhere."""
+    try:
+        o = json.load(open(CRED, encoding='utf-8'))['claudeAiOauth']
+        sub = (o.get('subscriptionType') or '').title(); tier = o.get('rateLimitTier') or ''
+        m = [p for p in tier.split('_') if p.endswith('x') and p[:-1].isdigit()]
+        return (sub + (' ' + m[0] if m else '')).strip() or None
+    except Exception: return None
 def fetch():
-    try: d = _get()
-    except urllib.error.HTTPError as e:
-        if e.code == 401 and _refresh(): d = _get()
-        else: raise
+    d = _fetch_raw()
     out = {}
     for k in ('five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'):
         w = d.get(k)
         if w and w.get('utilization') is not None:
             out[k] = (float(w['utilization']), dt.datetime.fromisoformat(w['resets_at']) if w.get('resets_at') else None)
     return out
+def _fetch_raw():
+    # 03/12: shared cache — several tools polled this endpoint and got HTTP 429. Reuse a reading < 5 min old;
+    # on 429/network error fall back to the last good reading (< 6 h) instead of crashing.
+    d = _cached(300)
+    # 05/12: an EXPIRED/revoked login token makes oauth/usage answer 429 (not 401) forever. Detect it locally
+    # and stop polling the endpoint; Saif must run `claude` then /login once on the HP.
+    if d is None:
+        try:
+            exp = json.load(open(CRED, encoding='utf-8'))['claudeAiOauth'].get('expiresAt', 0) / 1000
+        except Exception: exp = 0
+        if exp and exp < time.time():
+            _refresh()
+            exp2 = json.load(open(CRED, encoding='utf-8'))['claudeAiOauth'].get('expiresAt', 0) / 1000
+            if exp2 < time.time():
+                d = _cached(21600)
+                if d is None: raise RuntimeError('Claude login expired on HP - run claude /login')
+    if d is None:
+        try:
+            d = _get()
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and _refresh(): d = _get()
+            elif e.code == 429: d = _cached(21600)
+            else: d = None
+            if d is None: raise
+        except Exception:
+            d = _cached(21600)
+            if d is None: raise
+        else:
+            try: json.dump({'t': time.time(), 'd': d}, open(CACHE, 'w', encoding='utf-8'))
+            except Exception: pass
+    return d
 if __name__ == '__main__':
     print(fetch())

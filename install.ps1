@@ -15,4 +15,4 @@ Get-CimInstance Win32_Process -Filter "name='pythonw.exe'" | Where-Object { $_.C
 $startup = [Environment]::GetFolderPath('Startup')
 Copy-Item (Join-Path $dest 'start.vbs') (Join-Path $startup 'LiquidGlassUsageRings.vbs') -Force
 Start-Process wscript.exe -ArgumentList ('"' + (Join-Path $dest 'start.vbs') + '"')
-Write-Host 'Done. Hover the two small rings at the top-centre of your screen.' -ForegroundColor Green
+Write-Host 'Done. Hover the drops at the top-centre of your screen; drag to move, right-click for settings.' -ForegroundColor Green
