@@ -3,7 +3,7 @@
 # Hover a drop -> info card.  Drag it anywhere -> it snaps to edges and re-arranges itself:
 #   left/right edge = vertical column, top/bottom edge = row, middle of the screen = triangle.
 # Right-click -> settings menu.  Double-click -> refresh now.  Settings live in rings_settings.json.
-import ctypes, os, sys, json, time, math, threading, traceback, datetime as dt, tkinter as tk
+import ctypes, os, sys, json, time, math, threading, traceback, queue, zlib, datetime as dt, tkinter as tk
 from ctypes import wintypes as W
 from PIL import Image
 import numpy as np
@@ -36,6 +36,14 @@ DEFAULTS = {
 SIZES = {'S': 44, 'M': 58, 'L': 74}
 MIN_SCALE = 0.62     # idle drop size, as a fraction of the full ring diameter
 HOVER_EASE = 0.28    # per-tick step toward the grow/shrink target (~0.5s to settle at 60ms ticks)
+# 20/12 speed pass (Saif: "slow and freezes"). Poll rates and how often the glass re-reads the screen behind it.
+POLL_ACTIVE_MS = 60      # hovering / animating
+POLL_IDLE_MS = 250       # nothing hovered, nothing moving
+POLL_AWAY_MS = 700       # no keyboard/mouse input for AWAY_S
+AWAY_S = 300             # 5 minutes without input = away
+AWAY_REFRESH_S = 900     # while away, fetch usage at most every 15 minutes
+BG_TTL_S = 2.0           # re-read the screen behind the drops at most this often (cheap: one small BitBlt)
+TFRAC_STEPS = 360        # time-left ring/notch moves in 1-degree steps, so it does not force a redraw every tick
 
 def load_settings():
     s = json.loads(json.dumps(DEFAULTS))
@@ -80,6 +88,15 @@ u32.CreatePopupMenu.restype = W.HMENU
 u32.DestroyMenu.argtypes = [W.HMENU]
 u32.SetForegroundWindow.argtypes = [W.HWND]; u32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
 u32.GetDC.restype = W.HDC; u32.ReleaseDC.argtypes = [W.HWND, W.HDC]
+class LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [('cbSize', W.UINT), ('dwTime', W.DWORD)]
+def idle_seconds():
+    """Seconds since the last keyboard/mouse input anywhere on this PC."""
+    try:
+        li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        if not u32.GetLastInputInfo(ctypes.byref(li)): return 0.0
+        return ((k32.GetTickCount() - li.dwTime) & 0xFFFFFFFF) / 1000.0
+    except Exception: return 0.0
 gdi.CreateCompatibleDC.argtypes = [W.HDC]; gdi.CreateCompatibleDC.restype = W.HDC
 gdi.CreateDIBSection.argtypes = [W.HDC, ctypes.c_void_p, W.UINT, ctypes.c_void_p, W.HANDLE, W.DWORD]; gdi.CreateDIBSection.restype = W.HBITMAP
 gdi.SelectObject.argtypes = [W.HDC, W.HGDIOBJ]; gdi.SelectObject.restype = W.HGDIOBJ
@@ -152,7 +169,10 @@ class Rings:
         s.st = load_settings(); s.st_mtime = os.path.getmtime(SETTINGS) if os.path.exists(SETTINGS) else 0
         liquid.MODE = s.st.get('glass', 'clear')
         s.data = {}; s.fetched = 0; s.hover = None; s.drag = None; s.tiles = []; s.frame = None
-        s.cache = {}; s._busy = False; s.card_shown = None; s.ctrl_unlock = False; s.scale = {}
+        s.cache = {}; s.card_shown = None; s.ctrl_unlock = False; s.scale = {}; s._moving = False
+        # 20/12 speed: fetches run in worker threads and hand results back through this queue; only the Tk
+        # thread touches Tk (calling root.after from a worker thread is not thread-safe and can hang Tk).
+        s.q = queue.Queue(); s._fetching = set(); s._flock = threading.Lock(); s._bg = None; s._card_cache = {}; s._away = False; s.fetched_at = {}
         hinst = k32.GetModuleHandleW(None)
         s._proc = WNDPROC(s.wndproc)
         wc = WNDCLASSEXW(); wc.cbSize = ctypes.sizeof(WNDCLASSEXW); wc.style = 0x8  # CS_DBLCLKS
@@ -186,20 +206,36 @@ class Rings:
     def enabled(s):
         return [k for k in ('claude', 'codex', 'antigravity', 'higgsfield') if s.st['providers'].get(k, True)]
     def tick(s):
-        threading.Thread(target=s.work, daemon=True).start()
+        # 20/12 speed: while Saif is away from the PC, fetch at most every AWAY_REFRESH_S (poll() catches up
+        # the moment he is back). Fetching itself always happens off the UI thread.
+        if not (s._away and s.fetched and time.time() - s.fetched < AWAY_REFRESH_S): s.work()
         s.root.after(int(max(30, s.st.get('refresh_seconds', 120))) * 1000, s.tick)
     def work(s):
-        if s._busy: return
-        s._busy = True
+        """Start one background fetch per enabled service (each in its own thread, so a slow one, e.g. the
+        Claude login refresh, never holds up the others). Never blocks the caller."""
+        for k in s.enabled():
+            with s._flock:
+                if k in s._fetching: continue
+                s._fetching.add(k)
+            threading.Thread(target=s._fetch_one, args=(k,), daemon=True).start()
+    def _fetch_one(s, k):
         try:
-            out = {}
-            for k in s.enabled():
-                try: out[k] = P.FETCH[k]()
-                except Exception as e: log('fetch', k, e); out[k] = None
-            s.root.after(0, lambda: s.apply(out))
-        finally: s._busy = False
+            try: r = P.FETCH[k]()
+            except Exception as e: log('fetch', k, e); r = None
+            s.q.put((k, r))
+        finally:
+            with s._flock: s._fetching.discard(k)
+    def drain(s):
+        """UI thread: take every finished fetch off the queue and apply them in one go."""
+        out = {}
+        try:
+            while True:
+                k, r = s.q.get_nowait(); out[k] = r
+        except queue.Empty: pass
+        if out: s.apply(out)
     def apply(s, out):
-        s.data.update(out); s.fetched = time.time(); s.cache = {}; s.render()
+        # no cache wipe: per-drop keys notice changed data, so only the drops whose numbers changed redraw
+        s.data.update(out); s.fetched = time.time(); s.fetched_at.update({k: s.fetched for k in out}); s._card_cache = {}; s.render()
         if s.card_shown is not None: s.show_card(s.card_shown, force=True)
 
     # ---------- geometry ----------
@@ -243,6 +279,7 @@ class Rings:
         layers = [(L['left'], L['color']) for L in Ls] or [(None, p['color'])]
         main = Ls[0] if Ls else None
         tf = P.time_left_frac(main) if (main and s.st.get('show_time_ring', True)) else None
+        if tf is not None: tf = round(tf * TFRAC_STEPS) / TFRAC_STEPS  # 20/12 speed: raw float changed every tick -> endless full redraws
         center = '' if not s.st.get('show_percent', True) else ('—' if not main or main['left'] is None else f"{main['left'] * 100:.0f}")
         grey = bool(p.get('stale')) or (main is None)
         return dict(layers=layers, tfrac=tf, center=center, sub=P.NAMES[k], grey=grey)
@@ -263,20 +300,43 @@ class Rings:
     def render(s):
         if s.drag: return
         d, Wt, offs, Wc, Hc, x, y, kind = s.place(); ks = s.enabled(); b = s.best()
-        s.step_scale(ks)
-        scale_key = tuple(round(s.scale.get(k, MIN_SCALE), 3) for k in ks)
-        key = (d, Wt, tuple(offs), x, y, s.hover, b, scale_key, json.dumps([s.spec(k) for k in ks], default=str))
+        # 20/12 perf: step_scale's return tells poll() whether an easing animation is still running, so it
+        # can slow its own tick rate down at idle instead of always polling (and redrawing) at 60ms forever.
+        s._moving = s.step_scale(ks)
+        # 20/12 perf: per-tile key, no json.dumps (that ran on every 60ms tick forever, for every provider,
+        # just to memo-compare). Hashable tuples compare exactly as well and cost nothing to build.
+        specs = {k: s.spec(k) for k in ks}
+        bg = s.backdrop(x, y, Wc, Hc)
+        bgs = [bg.crop((ox, oy, ox + Wt, oy + Wt)) for ox, oy in offs[:len(ks)]]
+        tile_keys = [(offs[i], max(18, round(d * s.scale.get(k, MIN_SCALE))), tuple(specs[k]['layers']), specs[k]['tfrac'],
+                      specs[k]['center'], specs[k]['sub'], specs[k]['grey'], s.hover == i, b == k, liquid.MODE,
+                      zlib.crc32(bgs[i].tobytes())) for i, k in enumerate(ks)]
+        key = (d, Wt, x, y, tuple(tile_keys))
         if s.cache.get('key') == key: return
         canvas = Image.new('RGBA', (Wc, Hc), (0, 0, 0, 0)); s.tiles = []
+        tcache = s.cache.get('tiles') or {}; new_tcache = {}
         for i, k in enumerate(ks):
-            ox, oy = offs[i]; sp = s.spec(k); di = max(18, round(d * s.scale.get(k, MIN_SCALE)))
-            try:
-                t = liquid.rings_tile((x + ox, y + oy, x + ox + Wt, y + oy + Wt), di, sp['layers'], sp['tfrac'], sp['center'], sp['sub'],
-                                      hot=(s.hover == i), grey=sp['grey'], badge=(b == k))
-                canvas.alpha_composite(t, (ox, oy))
-            except Exception: log('tile', traceback.format_exc())
+            ox, oy = offs[i]; sp = specs[k]; di = max(18, round(d * s.scale.get(k, MIN_SCALE))); tkey = tile_keys[i]
+            cached = tcache.get(i); t = None
+            if cached is not None and cached[0] == tkey:
+                t = cached[1]  # this drop's own state is unchanged since last frame -> skip the screen-grab + lens + blur + resize entirely
+            else:
+                try:
+                    t = liquid.rings_tile((x + ox, y + oy, x + ox + Wt, y + oy + Wt), di, sp['layers'], sp['tfrac'], sp['center'], sp['sub'],
+                                          hot=(s.hover == i), grey=sp['grey'], badge=(b == k), bg=bgs[i])
+                except Exception: log('tile', traceback.format_exc())
+            if t is not None:
+                canvas.alpha_composite(t, (ox, oy)); new_tcache[i] = (tkey, t)
             s.tiles.append((x + ox + Wt / 2, y + oy + Wt / 2, Wt / 2, k))  # generous hit box = full cell, so a minimized drop is still easy to hover
-        push(s.hwnd, canvas, x, y); s.frame = (x, y, Wc, Hc, kind); s.cache['key'] = key
+        push(s.hwnd, canvas, x, y); s.frame = (x, y, Wc, Hc, kind); s.cache = {'key': key, 'tiles': new_tcache}
+
+    def backdrop(s, x, y, Wc, Hc):
+        """What is on screen behind the whole widget: one small BitBlt, re-read at most every BG_TTL_S
+        (or at once if the widget moved/resized). Each drop crops its own square out of it."""
+        rect = (x, y, Wc, Hc); now = time.time()
+        if s._bg is None or s._bg[0] != rect or now - s._bg[2] >= BG_TTL_S:
+            s._bg = (rect, liquid.grab((x, y, x + Wc, y + Hc)), now)
+        return s._bg[1]
 
     # ---------- hover card ----------
     def show_card(s, i, force=False):
@@ -284,9 +344,15 @@ class Rings:
         if s.card_shown == i and not force: return
         cx, cy, r, k = s.tiles[i]; p = s.data.get(k)
         if not p: p = dict(P._blank(k), error='loading…' if not s.fetched else 'no data')
-        p = dict(p, age=(p.get('age') or 0) + (time.time() - s.fetched if s.fetched else 0))
-        try: im = card.render(p, s.st, SCALE, best=(s.best() == k))
-        except Exception: log('card', traceback.format_exc()); return
+        ft = s.fetched_at.get(k)  # per service: one slow service must not make another's card look newer than it is
+        p = dict(p, age=(p.get('age') or 0) + (time.time() - ft if ft else 0))
+        bst = (s.best() == k); ckey = (k, ft, bst, int(p.get('age') or 0) // 60)
+        im = s._card_cache.get(ckey)  # 20/12 speed: same service + same data + same minute -> reuse the drawn card
+        if im is None:
+            try: im = card.render(p, s.st, SCALE, best=bst)
+            except Exception: log('card', traceback.format_exc()); return
+            if len(s._card_cache) > 8: s._card_cache = {}
+            s._card_cache[ckey] = im
         cw, ch = im.size; x, y, Wc, Hc, kind = s.frame
         (ml, mt, mr, mb), (wl, wt, wr, wb) = monitor(cx, cy); gap = int(10 * SCALE)
         edge = (s.st.get('pos') or {}).get('edge')
@@ -312,7 +378,13 @@ class Rings:
             if (x - cx) ** 2 + (y - cy) ** 2 <= (r * 1.08) ** 2: return i
         return None
     def poll(s):
+        delay = POLL_ACTIVE_MS
         try:
+            s.drain()
+            away = idle_seconds() >= AWAY_S
+            if s._away and not away and (not s.fetched or time.time() - s.fetched >= s.st.get('refresh_seconds', 120)):
+                s.work()  # back at the PC after a long break -> catch up now instead of waiting for the next tick
+            s._away = away
             x, y = cursor()
             if s.drag:
                 dx0, dy0, wx, wy = s.drag['start']
@@ -326,12 +398,16 @@ class Rings:
                     s.hover = h
                     if h is None: s.hide_card()
                     else: s.show_card(h)
-                s.render()  # always: cheap no-op once settled, drives the grow/shrink animation while easing
+                s.render()  # cheap no-op once settled, drives the grow/shrink animation while easing
                 if s.st.get('locked'):
                     ctrl = bool(u32.GetAsyncKeyState(0x11) & 0x8000) and h is not None
                     if ctrl != s.ctrl_unlock: s.ctrl_unlock = ctrl; s.apply_lock()
+                # 20/12 perf: nothing hovered and no easing animation running -> back off to a slow idle
+                # tick. This is most of the day; at 60ms it was waking up and re-checking ~16x/sec forever
+                # for no visual change, which is the other half of what made the gadget feel heavy over time.
+                if h is None and not s._moving: delay = POLL_AWAY_MS if away else POLL_IDLE_MS
         except Exception: log('poll', traceback.format_exc())
-        s.root.after(60, s.poll)
+        s.root.after(delay, s.poll)
     def end_drag(s):
         dr = s.drag; s.drag = None
         if not dr or not dr.get('moved'): return
@@ -400,7 +476,7 @@ class Rings:
         if k == 'prov':
             st['providers'][v] = not st['providers'].get(v, True)
             if not any(st['providers'].values()): st['providers'][v] = True
-            if st['providers'][v]: threading.Thread(target=s.work, daemon=True).start()
+            if st['providers'][v]: s.work()
         elif k == 'size': st['size'] = v
         elif k == 'layout': st['layout'] = v
         elif k == 'glass': st['glass'] = v; liquid.MODE = v
@@ -415,8 +491,7 @@ class Rings:
         else: return
         save_settings(st); s.st_mtime = os.path.getmtime(SETTINGS); s.cache = {}; s.hover = None; s.render()
     def refresh_now(s):
-        try:  # drop the 5-minute Claude cache age check by touching nothing; just fetch again
-            threading.Thread(target=s.work, daemon=True).start()
+        try: s.work()  # starts background fetches; returns at once
         except Exception: pass
     def watch_settings(s):
         try:

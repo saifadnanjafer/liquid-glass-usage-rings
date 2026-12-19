@@ -23,13 +23,19 @@ offer while it lasts**.
 ## What it shows
 | Part | Meaning |
 |---|---|
-| Big number | % left of the main limit (for Higgsfield: % of its self-calibrating "full" credit baseline) |
-| Thick outer ring | main limit/credits left — orange Claude, green Codex, blue Antigravity, pink Higgsfield |
-| Thinner inner rings | every other limit the service reports: per-model weekly (e.g. Fable / Opus), 5-hour session, Antigravity Gemini and Claude pools, Higgsfield's gold cashback-window ring (only drawn while a cashback offer is live) |
+| Big number | % left of the main limit (for Higgsfield: % of the 3,000-credit total) |
+| Thick outer ring | main limit/credits left — orange Claude, purple Codex, blue Antigravity, fluorescent green Higgsfield; each ring is a gradient of its service colour (lighter at 12 o'clock, full colour at the tip) |
+| Thinner inner rings | every other limit the service reports: per-model weekly (e.g. Fable / Opus), 5-hour session, Antigravity Gemini and Claude pools, Higgsfield's lighter-green cashback-window ring (only drawn while a cashback offer is live) |
 | White notch + thin white ring | **time left** in the window. Coloured arc past the notch = quota to spare |
 | Green ▲ badge | the service with the most spare quota for its time left — use it more (Claude/Codex only) |
 | Grey drop | old reading (e.g. Antigravity is closed, or the Higgsfield snapshot is over a day old) |
 | Hover card | each limit with bar, reset time, pace (`+20% spare` / `-8% fast`), plan name, credits, where the usage went, any live Higgsfield offers, and your subscriptions with renewal date |
+
+## Light on the PC
+Drawing is cached: a drop is redrawn only when its numbers, its size or the screen behind it change. The screen behind
+the widget is read with one small capture at most every 2 seconds, all network reads run in background threads (one per
+service, so a slow one never holds up the rest), and the widget checks the mouse less often when nothing is hovered,
+and less often again after 5 minutes without keyboard or mouse input.
 
 ## Grow on hover
 Drops idle at a reduced size so they stay unobtrusive, and smoothly grow to full size only while your cursor is over

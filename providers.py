@@ -7,11 +7,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UTC = dt.timezone.utc
 H, D = 3600, 86400
 
+# 20/12 Saif: one color family per service, gradient of shades outer -> inner ring/layer.
 PALETTE = {
-    'claude': [(255, 160, 100), (255, 215, 140), (255, 120, 160), (255, 195, 185)],
-    'codex': [(90, 225, 190), (170, 245, 225), (90, 190, 255)],
-    'antigravity': [(110, 165, 255), (185, 150, 255), (140, 220, 255)],
-    'higgsfield': [(255, 95, 165), (255, 198, 70), (255, 150, 200)],  # outer = credits, middle = cashback
+    'claude': [(255, 140, 40), (255, 170, 80), (235, 110, 20), (255, 200, 130)],        # orange
+    'codex': [(165, 95, 255), (195, 140, 255), (135, 60, 230), (210, 170, 255)],        # purple
+    'antigravity': [(55, 125, 255), (100, 165, 255), (20, 90, 220), (150, 195, 255)],   # blue
+    'higgsfield': [(60, 255, 90), (140, 255, 130), (20, 210, 60), (180, 255, 180)],     # fluorescent/neon green
 }
 NAMES = {'claude': 'Claude', 'codex': 'Codex', 'antigravity': 'Antigravity', 'higgsfield': 'Higgsfield'}
 
@@ -134,10 +135,10 @@ def higgsfield():
     if not d:
         p['error'] = 'No snapshot yet - ask Claude to check Higgsfield'; return p
     p['plan'] = d.get('plan'); p['age'] = d.get('age') or 0; p['stale'] = p['age'] > D
-    credits = d.get('credits'); cap = d.get('cap') or credits or 1
-    frac = None if credits is None else max(0.0, min(1.0, credits / cap)) if cap else None
+    credits = d.get('credits'); cap = 3000  # 20/12 Saif: ring total is a fixed 3,000-credit allotment, not the balance itself
+    frac = None if credits is None else max(0.0, min(1.0, credits / cap))
     _add(p, 'Credits', frac, None, None)
-    if credits is not None: p['layers'][-1]['extra'] = f'{credits:,.0f} credits'
+    if credits is not None: p['layers'][-1]['extra'] = f'{credits:,.0f} of {cap:,.0f} credits'
     cb = d.get('cashback')
     if cb and cb.get('ends_at'):
         ends = _iso(cb['ends_at']); starts = _iso(cb.get('starts_at'))

@@ -10,6 +10,7 @@ bg = np.dstack([(40 + 120 * xx / W), (60 + 80 * yy / H), (140 + 90 * (1 - xx / W
 st = ((xx // 18) % 2 == 0); bg[st] = (bg[st] * 0.8).astype(np.uint8)
 src = Image.fromarray(bg).convert('RGBA')
 liquid.ImageGrab.grab = lambda bbox=None, all_screens=True: src.crop(bbox)
+liquid.grab = lambda bbox: src.crop(bbox).convert('RGB')  # 20/12: rings now read the screen through liquid.grab
 now = P.now(); h = dt.timedelta(hours=1)
 
 def prov(key, plan, layers, notes):
@@ -21,6 +22,9 @@ ps = [prov('claude', 'Max 20x', [('Weekly · all models', .38, 19 * h, 7 * P.D),
            ['Used by: Cowork 43% · Claude Code 17% · Chats 2%']),
       prov('codex', 'ChatGPT Pro', [('Weekly', .87, 125 * h, 7 * P.D)], ['Credits: 46,089']),
       prov('antigravity', 'Google AI Pro', [('Gemini models · 5-hour', .43, 1.2 * h, 5 * P.H), ('Claude models · 5-hour', 1.0, 4 * h, 5 * P.H)], [])]
+hf = P._blank('higgsfield'); hf['plan'] = 'Ultra'
+P._add(hf, 'Credits', 2321 / 3000, None, None); P._add(hf, 'Cashback live', .43, now + 290 * h, 29 * P.D)
+ps.append(hf)
 out = src.copy(); d = 96; Wt = int(d * 1.3); x0 = 40
 for i, p in enumerate(ps):
     Ls = p['layers']; bx = x0 + i * (Wt + 10)
