@@ -2,7 +2,7 @@
 #   key, name, plan, color, layers[ {label, left 0..1|None, resets datetime|None, window_s, color} ], notes[str], stale, error
 # Layer 0 is the main (outer) ring. Everything is read locally; tokens never leave this PC.
 import os, json, time, datetime as dt
-import claude_usage, codex_usage, antigravity_usage
+import claude_usage, codex_usage, antigravity_usage, higgsfield_usage
 HERE = os.path.dirname(os.path.abspath(__file__))
 UTC = dt.timezone.utc
 H, D = 3600, 86400
@@ -11,8 +11,9 @@ PALETTE = {
     'claude': [(255, 160, 100), (255, 215, 140), (255, 120, 160), (255, 195, 185)],
     'codex': [(90, 225, 190), (170, 245, 225), (90, 190, 255)],
     'antigravity': [(110, 165, 255), (185, 150, 255), (140, 220, 255)],
+    'higgsfield': [(255, 95, 165), (255, 198, 70), (255, 150, 200)],  # outer = credits, middle = cashback
 }
-NAMES = {'claude': 'Claude', 'codex': 'Codex', 'antigravity': 'Antigravity'}
+NAMES = {'claude': 'Claude', 'codex': 'Codex', 'antigravity': 'Antigravity', 'higgsfield': 'Higgsfield'}
 
 def now(): return dt.datetime.now(UTC)
 
@@ -124,7 +125,31 @@ def antigravity():
     if p['stale']: p['notes'].append('Antigravity closed — showing last reading')
     return p
 
-FETCH = {'claude': claude, 'codex': codex, 'antigravity': antigravity}
+def higgsfield():
+    # Read-only, manual snapshot (no live polling): Saif's choice, since Higgsfield has no local login
+    # file like the others, and its only public API is a separate paid wallet, not the real subscription
+    # balance. Ask Claude to recheck Higgsfield and call higgsfield_usage.write_snapshot() to refresh.
+    p = _blank('higgsfield')
+    d = higgsfield_usage.fetch()
+    if not d:
+        p['error'] = 'No snapshot yet - ask Claude to check Higgsfield'; return p
+    p['plan'] = d.get('plan'); p['age'] = d.get('age') or 0; p['stale'] = p['age'] > D
+    credits = d.get('credits'); cap = d.get('cap') or credits or 1
+    frac = None if credits is None else max(0.0, min(1.0, credits / cap)) if cap else None
+    _add(p, 'Credits', frac, None, None)
+    if credits is not None: p['layers'][-1]['extra'] = f'{credits:,.0f} credits'
+    cb = d.get('cashback')
+    if cb and cb.get('ends_at'):
+        ends = _iso(cb['ends_at']); starts = _iso(cb.get('starts_at'))
+        left_s = (ends - now()).total_seconds() if ends else -1
+        total = (ends - starts).total_seconds() if (ends and starts) else None
+        cfrac = (max(0.0, min(1.0, left_s / total)) if total else (1.0 if left_s > 0 else 0.0))
+        if cfrac > 0: _add(p, cb.get('label', 'Cashback live'), cfrac, ends, int(total) if total else None)
+    for o in d.get('offers') or []: p['notes'].append(o)
+    p['notes'].append('Manual snapshot - ask Claude to recheck Higgsfield for a fresh reading')
+    return p
+
+FETCH = {'claude': claude, 'codex': codex, 'antigravity': antigravity, 'higgsfield': higgsfield}
 
 def time_left_frac(L):
     if not L or not L.get('resets') or not L.get('window_s'): return None

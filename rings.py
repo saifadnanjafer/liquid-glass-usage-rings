@@ -23,7 +23,7 @@ DEFAULTS = {
     "size": "M",                 # S / M / L
     "layout": "auto",            # auto / horizontal / vertical / triangle
     "glass": "clear",            # clear / frost
-    "providers": {"claude": True, "codex": True, "antigravity": True},
+    "providers": {"claude": True, "codex": True, "antigravity": True, "higgsfield": True},
     "show_percent": True,        # big % left in the middle of each drop
     "show_time_ring": True,      # thin white ring = time left in the week
     "hover_card": True,
@@ -34,6 +34,8 @@ DEFAULTS = {
     "_help": "subscriptions: list of {service, name, price, currency, period, renews_day}. service = claude/codex/antigravity is shown in that card; any other service shows in every card 7 days before it renews. renews_day = day of month."
 }
 SIZES = {'S': 44, 'M': 58, 'L': 74}
+MIN_SCALE = 0.62     # idle drop size, as a fraction of the full ring diameter
+HOVER_EASE = 0.28    # per-tick step toward the grow/shrink target (~0.5s to settle at 60ms ticks)
 
 def load_settings():
     s = json.loads(json.dumps(DEFAULTS))
@@ -56,7 +58,7 @@ try: ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except Exception:
     try: ctypes.windll.user32.SetProcessDPIAware()
     except Exception: pass
-u32, gdi, k32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32
+u32, gdi, k32, shell32 = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.kernel32, ctypes.windll.shell32
 k32.GetModuleHandleW.restype = W.HMODULE
 LRESULT = ctypes.c_ssize_t
 WNDPROC = ctypes.WINFUNCTYPE(LRESULT, W.HWND, W.UINT, W.WPARAM, W.LPARAM)
@@ -87,6 +89,21 @@ SCALE = max(1.0, u32.GetDpiForSystem() / 96.0) if hasattr(u32, 'GetDpiForSystem'
 WS_EX = 0x80000 | 0x8 | 0x80 | 0x08000000           # layered | topmost | toolwindow | noactivate
 WS_EX_TRANSPARENT = 0x20
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_MOUSEACTIVATE = 0x200, 0x201, 0x202, 0x203, 0x205, 0x21
+
+# ---- tray "tool panel": always-reachable icon in the notification area, same menu as right-click a drop ----
+WM_TRAYICON = 0x8000 + 1  # WM_APP + 1
+NIM_ADD, NIM_DELETE = 0, 2
+NIF_MESSAGE, NIF_ICON, NIF_TIP = 0x1, 0x2, 0x4
+IDI_APPLICATION = 32512
+
+class NOTIFYICONDATAW(ctypes.Structure):
+    _fields_ = [('cbSize', W.DWORD), ('hWnd', W.HWND), ('uID', W.UINT), ('uFlags', W.UINT),
+                ('uCallbackMessage', W.UINT), ('hIcon', W.HICON), ('szTip', ctypes.c_wchar * 128),
+                ('dwState', W.DWORD), ('dwStateMask', W.DWORD), ('szInfo', ctypes.c_wchar * 256),
+                ('uVersion', W.UINT), ('szInfoTitle', ctypes.c_wchar * 64), ('dwInfoFlags', W.DWORD),
+                ('guidItem', ctypes.c_byte * 16), ('hBalloonIcon', W.HICON)]
+shell32.Shell_NotifyIconW.argtypes = [W.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
+u32.LoadIconW.argtypes = [W.HINSTANCE, ctypes.c_void_p]; u32.LoadIconW.restype = W.HICON
 
 class WNDCLASSEXW(ctypes.Structure):
     _fields_ = [('cbSize', W.UINT), ('style', W.UINT), ('lpfnWndProc', WNDPROC), ('cbClsExtra', ctypes.c_int), ('cbWndExtra', ctypes.c_int),
@@ -135,7 +152,7 @@ class Rings:
         s.st = load_settings(); s.st_mtime = os.path.getmtime(SETTINGS) if os.path.exists(SETTINGS) else 0
         liquid.MODE = s.st.get('glass', 'clear')
         s.data = {}; s.fetched = 0; s.hover = None; s.drag = None; s.tiles = []; s.frame = None
-        s.cache = {}; s._busy = False; s.card_shown = None; s.ctrl_unlock = False
+        s.cache = {}; s._busy = False; s.card_shown = None; s.ctrl_unlock = False; s.scale = {}
         hinst = k32.GetModuleHandleW(None)
         s._proc = WNDPROC(s.wndproc)
         wc = WNDCLASSEXW(); wc.cbSize = ctypes.sizeof(WNDCLASSEXW); wc.style = 0x8  # CS_DBLCLKS
@@ -148,12 +165,26 @@ class Rings:
             try: u32.SetWindowDisplayAffinity(h, 0x11)  # excluded from capture -> the glass refracts what is behind it
             except Exception: pass
         u32.ShowWindow(s.hwnd, 4)
-        s.apply_lock()
+        s.apply_lock(); s.add_tray()
         s.render(); s.tick(); s.poll(); s.watch_settings()
+
+    # ---------- tray tool panel ----------
+    def add_tray(s):
+        try:
+            nid = NOTIFYICONDATAW(); nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+            nid.hWnd = s.hwnd; nid.uID = 1; nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
+            nid.uCallbackMessage = WM_TRAYICON; nid.hIcon = u32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
+            nid.szTip = 'Usage Rings - tool panel (click for settings)'
+            shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)); s._tray = nid
+        except Exception: log('tray add', traceback.format_exc())
+    def remove_tray(s):
+        try:
+            if getattr(s, '_tray', None): shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(s._tray))
+        except Exception: pass
 
     # ---------- data ----------
     def enabled(s):
-        return [k for k in ('claude', 'codex', 'antigravity') if s.st['providers'].get(k, True)]
+        return [k for k in ('claude', 'codex', 'antigravity', 'higgsfield') if s.st['providers'].get(k, True)]
     def tick(s):
         threading.Thread(target=s.work, daemon=True).start()
         s.root.after(int(max(30, s.st.get('refresh_seconds', 120))) * 1000, s.tick)
@@ -219,20 +250,32 @@ class Rings:
         idx = {k: P.balance_index(s.data[k]) for k in ('claude', 'codex') if s.data.get(k) and k in s.enabled()}
         idx = {k: v for k, v in idx.items() if v is not None}
         return max(idx, key=idx.get) if len(idx) >= 2 else None
+    def step_scale(s, ks):
+        """Ease each drop's size toward MIN_SCALE (idle) or 1.0 (hovered). Returns True while still moving."""
+        moving = False
+        for i, k in enumerate(ks):
+            cur = s.scale.get(k, MIN_SCALE); target = 1.0 if s.hover == i else MIN_SCALE
+            nxt = cur + (target - cur) * HOVER_EASE
+            if abs(target - nxt) < 0.004: nxt = target
+            elif abs(target - nxt) > 1e-6: moving = True
+            s.scale[k] = nxt
+        return moving
     def render(s):
         if s.drag: return
         d, Wt, offs, Wc, Hc, x, y, kind = s.place(); ks = s.enabled(); b = s.best()
-        key = (d, Wt, tuple(offs), x, y, s.hover, b, json.dumps([s.spec(k) for k in ks], default=str))
+        s.step_scale(ks)
+        scale_key = tuple(round(s.scale.get(k, MIN_SCALE), 3) for k in ks)
+        key = (d, Wt, tuple(offs), x, y, s.hover, b, scale_key, json.dumps([s.spec(k) for k in ks], default=str))
         if s.cache.get('key') == key: return
         canvas = Image.new('RGBA', (Wc, Hc), (0, 0, 0, 0)); s.tiles = []
         for i, k in enumerate(ks):
-            ox, oy = offs[i]; sp = s.spec(k)
+            ox, oy = offs[i]; sp = s.spec(k); di = max(18, round(d * s.scale.get(k, MIN_SCALE)))
             try:
-                t = liquid.rings_tile((x + ox, y + oy, x + ox + Wt, y + oy + Wt), d, sp['layers'], sp['tfrac'], sp['center'], sp['sub'],
+                t = liquid.rings_tile((x + ox, y + oy, x + ox + Wt, y + oy + Wt), di, sp['layers'], sp['tfrac'], sp['center'], sp['sub'],
                                       hot=(s.hover == i), grey=sp['grey'], badge=(b == k))
                 canvas.alpha_composite(t, (ox, oy))
             except Exception: log('tile', traceback.format_exc())
-            s.tiles.append((x + ox + Wt / 2, y + oy + Wt / 2, d / 2, k))
+            s.tiles.append((x + ox + Wt / 2, y + oy + Wt / 2, Wt / 2, k))  # generous hit box = full cell, so a minimized drop is still easy to hover
         push(s.hwnd, canvas, x, y); s.frame = (x, y, Wc, Hc, kind); s.cache['key'] = key
 
     # ---------- hover card ----------
@@ -280,9 +323,10 @@ class Rings:
             else:
                 h = s.hit(x, y)
                 if h != s.hover:
-                    s.hover = h; s.render()
+                    s.hover = h
                     if h is None: s.hide_card()
                     else: s.show_card(h)
+                s.render()  # always: cheap no-op once settled, drives the grow/shrink animation while easing
                 if s.st.get('locked'):
                     ctrl = bool(u32.GetAsyncKeyState(0x11) & 0x8000) and h is not None
                     if ctrl != s.ctrl_unlock: s.ctrl_unlock = ctrl; s.apply_lock()
@@ -311,6 +355,8 @@ class Rings:
                 log('double-click: refresh'); s.refresh_now(); return 0
             if msg == WM_RBUTTONUP:
                 s.hide_card(); s.root.after(1, s.menu); return 0
+            if msg == WM_TRAYICON and (lp & 0xFFFF) in (WM_LBUTTONUP, WM_RBUTTONUP, WM_LBUTTONDBLCLK):
+                s.hide_card(); s.root.after(1, s.menu); return 0
         except Exception: log('wndproc', traceback.format_exc())
         return u32.DefWindowProcW(hwnd, msg, wp, lp)
 
@@ -325,7 +371,7 @@ class Rings:
             u32.AppendMenuW(m, MF_POPUP, h, title)
         u32.AppendMenuW(m, MF_STRING | MF_GRAY, mid('title'), 'Usage Rings  ·  settings')
         u32.AppendMenuW(m, MF_SEP, 0, None)
-        sub('Rings to show', [(f'prov:{k}', P.NAMES[k], st['providers'].get(k, True)) for k in ('claude', 'codex', 'antigravity')])
+        sub('Rings to show', [(f'prov:{k}', P.NAMES[k], st['providers'].get(k, True)) for k in ('claude', 'codex', 'antigravity', 'higgsfield')])
         sub('Size', [(f'size:{z}', lab, st.get('size') == z) for z, lab in (('S', 'Small'), ('M', 'Medium'), ('L', 'Large'))])
         sub('Arrange', [(f'layout:{z}', lab, st.get('layout', 'auto') == z) for z, lab in
                         (('auto', 'Auto (by screen position)'), ('horizontal', 'Row'), ('vertical', 'Column'), ('triangle', 'Triangle'))])
@@ -365,7 +411,7 @@ class Rings:
         elif name == 'edit': save_settings(st); os.startfile(SETTINGS); return
         elif name == 'folder': os.startfile(HERE); return
         elif name == 'quit':
-            u32.ShowWindow(s.hwnd, 0); u32.ShowWindow(s.card, 0); s.root.destroy(); return
+            s.remove_tray(); u32.ShowWindow(s.hwnd, 0); u32.ShowWindow(s.card, 0); s.root.destroy(); return
         else: return
         save_settings(st); s.st_mtime = os.path.getmtime(SETTINGS); s.cache = {}; s.hover = None; s.render()
     def refresh_now(s):

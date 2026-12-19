@@ -1,7 +1,7 @@
 # Liquid Glass Usage Rings
-> Windows desktop widget: liquid-glass drops with layered rings showing Claude (Max/Pro), OpenAI Codex and Google Antigravity usage left (weekly, 5-hour, per-model), time until reset, pace and subscriptions. Draggable, auto-arranging, right-click settings.
+> Windows desktop widget: liquid-glass drops with layered rings showing Claude (Max/Pro), OpenAI Codex and Google Antigravity usage left (weekly, 5-hour, per-model), plus Higgsfield credits and any live cashback/offer window, time until reset, pace and subscriptions. Drops grow on hover and shrink back when idle. Draggable, auto-arranging, right-click or tray-icon settings.
 
 - Install: `irm https://raw.githubusercontent.com/saifadnanjafer/liquid-glass-usage-rings/main/install.ps1 | iex`
 - README: https://github.com/saifadnanjafer/liquid-glass-usage-rings#readme
 - Agent instructions: https://github.com/saifadnanjafer/liquid-glass-usage-rings/blob/main/AGENTS.md
-- Data sources: api.anthropic.com/api/oauth/usage (Claude), chatgpt.com/backend-api/wham/usage (Codex), Antigravity local language server GetUserStatus
+- Data sources: api.anthropic.com/api/oauth/usage (Claude), chatgpt.com/backend-api/wham/usage (Codex), Antigravity local language server GetUserStatus, local manual snapshot file for Higgsfield (no network call, read-only by design)
