@@ -5,9 +5,9 @@
 One small **liquid-glass** drop per service sits on your desktop. Each drop has **layered inner rings**, one per limit
 (or, for Higgsfield, credits on the outer ring and any live cashback offer as a middle ring). Drops sit small and
 **grow when you hover them, shrinking back the moment you move away** — hover one to open its full info card.
-Prefer something quieter? Switch the **style** to **Dot**: one tiny white dot that opens a single iOS-style glass panel
-with every service at once.
-**Settings:** right-click the rings or the dot, click the tray icon, press **Ctrl+Alt+U** anywhere, or open
+Prefer something quieter? Switch the **style** to **Dot**: a small black tab on the screen edge (with a white dot in
+it) that grows into a black column of rings when you hover it.
+**Settings:** right-click the rings or the column, the gear under the column, click the tray icon, press **Ctrl+Alt+U** anywhere, or open
 **Start → Usage Rings Settings**.
 
 ![Liquid Glass Usage Rings demo](demo.png)
@@ -48,15 +48,20 @@ down once you move away.
 ## Two styles
 Right-click → **Style**:
 - **Liquid glass rings** (default): one glass drop per service, as above.
-- **Dot**: a tiny white dot (it grows a coloured ring if any service drops under 15% left). Hover it, or click it to
-  pin it open, and one glass panel grows out of it with smooth motion: every service's % left as a gradient bar, when
-  it resets, the other limits, and money/credits wherever the service reports them (Claude API budget spent,
-  Codex credits, Higgsfield credits of 3,000, plan prices you add in the settings file). Same data, same settings.
+- **Dot**: a flat black tab glued to the left or right screen edge, like part of the bezel, with a white dot in it
+  (the dot takes a service's colour if that service drops under 15% left). Hover it (or click, if you choose that) and
+  it grows down into a black column: one ring per service with the % under it, rings fading in one after another,
+  then a round gear. Hover a ring and a black flyout slides out beside it: plan name, two big numbers (used / left,
+  or money / credits where the service gives them: Claude API budget, Higgsfield credits of 3,000), when it resets,
+  and a pin that keeps it open. Click the column to keep it open; drag it up/down or to the other edge.
+  The gear opens a black settings card: **Sidebar** (style, hover or click, % left / used / nothing, which rings,
+  size, edge, refresh) with **Save changes**, and **Usage & costs**: a table of every limit (used, spent, left,
+  resets), a total, all notes and credits, and your subscriptions. No glass or blur in this style.
 
 ![Dot style](demo_dot.png)
 
 ## Open the settings
-Right-click a drop or the dot · click the tray icon (four coloured arcs) · **Ctrl+Alt+U** from anywhere ·
+Right-click a drop or the column · the gear under the column (Dot style) · click the tray icon (four coloured arcs) · **Ctrl+Alt+U** from anywhere ·
 **Start → Usage Rings Settings**. If the saved position is on a monitor that is no longer there, the rings move back
 to the top-centre by themselves.
 
@@ -154,7 +159,7 @@ standard `Shell_NotifyIconW` notification-area icon wired to the same settings m
 
 ## Files
 `rings.py` window, drag, menu, hover animation, tray icon, hotkey · `liquid.py` glass renderer · `card.py` hover card ·
-`dot.py` the dot style (dot + panel) · `settings.vbs` opens settings (Start-menu shortcut) ·
+`dot.py` / `dotdraw.py` the Dot style (motion and input / drawing) · `settings.vbs` opens settings (Start-menu shortcut) ·
 `providers.py` one data shape for all services · `claude_usage.py` / `codex_usage.py` / `antigravity_usage.py` live
 readers · `higgsfield_usage.py` manual-snapshot reader/writer (no network calls) · `usage_gadget.py` helpers ·
 `install.ps1` · `start.vbs` · `stop.bat` · `AGENTS.md` (instructions for AI coding agents) · `llms.txt`

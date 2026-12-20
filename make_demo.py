@@ -36,10 +36,29 @@ out.alpha_composite(c, (x0, 30 + Wt + 12))
 out.convert('RGB').save('demo.png')
 print('demo.png written')
 
-# 20/12: the "dot" style -- a tiny white dot, and the one panel that grows out of it (same sample numbers)
-import dot
+# 20/12: the "dot" style (Saif's reel): black tab on the right screen edge -> column of rings -> flyout / settings card
+import time, dot
+hf['layers'][0].update(amt_spent=679.0, amt_left=2321.0, amt_total=3000.0, unit='credits')
 keys = [p['key'] for p in ps]; data = {p['key']: p for p in ps}
-pan = dot.panel(data, keys, {}, 1.25, bg=src.crop((70, 40, 70 + 460, 40 + 480)).convert('RGB'), best='claude', fetched_at=dt.datetime.now().timestamp() - 60)
-out2 = src.crop((0, 0, 560, 560)).copy(); out2.alpha_composite(dot.dot_image(36, 1.25, True), (28, 26))
-out2.alpha_composite(pan, (62, 40)); out2.convert('RGB').save('demo_dot.png')
+SW, SH = 620, 560
+scr = Image.fromarray(np.dstack([(20 + 30 * yy[:SH, :SW] / SH), (44 + 40 * xx[:SH, :SW] / SW), (50 + 30 * xx[:SH, :SW] / SW)]).astype(np.uint8)).convert('RGBA')
+class Host:
+    st = {'style': 'dot', 'size': 'M', 'providers': {k: True for k in keys}, 'pos': {'cx': SW - 1, 'cy': 120, 'edge': 'right'}, 'subscriptions': []}
+    data = data; fetched_at = {k: time.time() - 60 for k in keys}
+    def enabled(h): return keys
+    def best(h): return 'codex'
+    def dock_saved(h, refetch=False): pass
+shots = []
+dk = dot.Dock(Host(), lambda im, x, y: shots.append((im.copy(), x, y)), lambda x, y: ((0, 0, SW, SH), (0, 0, SW, SH)), 1.0)
+def frame(x, y, sec):
+    t = time.time()
+    while time.time() - t < sec: dk.tick(x, y, False); time.sleep(.015)
+    im, x0, y0 = shots[-1]; o = scr.copy(); o.alpha_composite(im, (x0, y0)); return o
+closed = frame(10, 600, .1)
+g = dk.geo(); frame(SW - 5, g['tt'] + g['th'] / 2, .7); flyout = frame(SW - 30, g['ct'] + 8 + 64 + 32, 1.0)
+dk.open_settings(); card_ = frame(SW - 20, g['gt'] + 18, .6)
+parts = [closed.crop((SW - 120, 0, SW, SH)), flyout.crop((SW - 300, 0, SW, SH)), card_.crop((SW - 470, 0, SW, SH))]
+out2 = Image.new('RGBA', (sum(q.width for q in parts) + 20, SH), (0, 0, 0, 255)); x = 0
+for q in parts: out2.alpha_composite(q, (x, 0)); x += q.width + 10
+out2.convert('RGB').save('demo_dot.png')
 print('demo_dot.png written')

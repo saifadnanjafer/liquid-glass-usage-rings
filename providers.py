@@ -76,6 +76,9 @@ def claude():
                 except Exception: pass
                 _add(p, 'API budget · month', api['credit_left_pct'] / 100, rs, 30 * D)
                 p['layers'][-1]['extra'] = f"${api.get('spent_month_usd', 0):.0f} of ${api.get('budget_usd', 0):.0f}"
+                # 20/12 dot style: raw amounts for its Spent / Left numbers
+                p['layers'][-1].update(amt_spent=float(api.get('spent_month_usd') or 0), amt_total=float(api.get('budget_usd') or 0), unit='$')
+                L_ = p['layers'][-1]; L_['amt_left'] = max(0.0, L_['amt_total'] - L_['amt_spent'])
     except Exception: pass
     return p
 
@@ -138,7 +141,9 @@ def higgsfield():
     credits = d.get('credits'); cap = 3000  # 20/12 Saif: ring total is a fixed 3,000-credit allotment, not the balance itself
     frac = None if credits is None else max(0.0, min(1.0, credits / cap))
     _add(p, 'Credits', frac, None, None)
-    if credits is not None: p['layers'][-1]['extra'] = f'{credits:,.0f} of {cap:,.0f} credits'
+    if credits is not None:
+        p['layers'][-1]['extra'] = f'{credits:,.0f} of {cap:,.0f} credits'
+        p['layers'][-1].update(amt_spent=max(0.0, cap - float(credits)), amt_left=float(credits), amt_total=float(cap), unit='credits')  # dot style Spent / Left
     cb = d.get('cashback')
     if cb and cb.get('ends_at'):
         ends = _iso(cb['ends_at']); starts = _iso(cb.get('starts_at'))
