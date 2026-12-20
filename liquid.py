@@ -165,7 +165,7 @@ def _glass(bbox, d, bg=None):
     return Image.fromarray(np.dstack([np.clip(lens, 0, 255).astype(np.uint8), alpha]), 'RGBA')
 
 DIM = 0.38
-# 20/12 Saif: each ring is a gradient of its service colour, lighter where it starts (12 o'clock) and full
+# 20/12: each ring is a gradient of its service colour, lighter where it starts (12 o'clock) and full
 # colour where it ends. Angle map cached per size, so a gradient costs one numpy blend per ring.
 GRAD_START = 0.42   # how far toward white the start of each arc is
 _angs = {}
@@ -273,7 +273,7 @@ def rings_tile(bbox, d, layers, tfrac=None, center='', sub='', hot=False, grey=F
         td.text((c, y), center, font=f1, fill=(255, 255, 255, 255), anchor='mm')
         if sub and d >= 50:
             td.text((c, c + R * .27), sub, font=f2, fill=(235, 235, 235, 220), anchor='mm')
-    if badge:  # this service has the most spare quota -> use it more (Saif's balance rule)
+    if badge:  # this service has the most spare quota -> use it more (balance rule)
         bx, by, br = c + R * .74, c - R * .74, R * .17
         dr = ImageDraw.Draw(out); dr.ellipse((bx - br, by - br, bx + br, by + br), fill=(70, 220, 120, 255), outline=(255, 255, 255, 230), width=SS)
         dr.polygon([(bx, by - br * .55), (bx - br * .5, by + br * .35), (bx + br * .5, by + br * .35)], fill=(255, 255, 255, 255))

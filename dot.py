@@ -1,5 +1,4 @@
-# "Dot" style controller, rebuilt 20/12 to match the reel Saif sent (DhADb9LOhX3; spec + frames in
-# BRAIN/ai-tools/liquid-glass-usage-rings/REEL_DOT_REFERENCE_20261220/DOT_SPEC_FROM_REEL_20261220.md).
+# "Dot" style controller (inspired by a short design reel: a vertical "Dynamic Island" on the screen edge).
 # A black tab glued to the left or right screen edge with a white dot in it. Hover (or click) and it grows down
 # into a black column with one ring per service, rings fading in one after another, then a round gear tab.
 # Hover a ring: a black flyout slides out beside it (name, two numbers, a detail line, a pin). The gear opens a
@@ -10,7 +9,7 @@ from PIL import Image
 import dotdraw as D, providers as P
 
 SIZE_F = {'S': .85, 'M': 1.0, 'L': 1.2}
-OPEN_MS, CLOSE_MS, RING_DELAY_MS, STAGGER_MS, FADE_MS = 300, 250, 80, 60, 120   # reel: 300 ms spring, 60 ms stagger
+OPEN_MS, CLOSE_MS, RING_DELAY_MS, STAGGER_MS, FADE_MS = 300, 250, 80, 60, 120   # 300 ms spring, 60 ms stagger
 FLY_IN_S, FLY_OUT_S, FLY_FOLLOW_S, CARD_IN_S, GRACE_S = .18, .14, .05, .15, .25
 LOW_LEFT = .15                        # a service under 15 % left tints the closed dot in its colour
 TICK_ANIM, TICK_OPEN, TICK_CLOSED, TICK_AWAY = 15, 50, 90, 700
@@ -51,7 +50,7 @@ class Dock:
         pos = st.get('pos') or {}
         if s.drag_pos: cx, cy, edge = s.drag_pos
         elif pos.get('edge') in ('left', 'right') and pos.get('cy') is not None: cx, cy, edge = pos['cx'], pos['cy'], pos['edge']
-        else:  # no side saved yet (rings sat at the top): right edge, 40 % down, like the reel
+        else:  # no side saved yet (rings sat at the top): right edge, 40 % down, by default
             (ml, mt, mr, mb), _ = s.monitor(pos.get('cx') or 0, pos.get('cy') or 0)
             cx, cy, edge = mr - 1, mt + (mb - mt) * .4, 'right'
         _, (wl, wt, wr, wb) = s.monitor(cx, cy); m8 = 8 * u

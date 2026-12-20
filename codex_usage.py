@@ -6,7 +6,7 @@ def fetch():
     h = {'Authorization': 'Bearer ' + t['access_token'], 'User-Agent': 'codex-cli', 'Accept': 'application/json'}
     if t.get('account_id'): h['ChatGPT-Account-Id'] = t['account_id']
     req = urllib.request.Request('https://chatgpt.com/backend-api/wham/usage', headers=h)
-    # 20/12: chatgpt.com answers this in ~19 s from the HP; 20 s timed out and fell back to stale log data.
+    # 20/12: chatgpt.com can take ~19 s to answer; 20 s timed out and fell back to stale log data.
     # Safe to wait: the rings fetch every service in its own background thread, never on the UI thread.
     with urllib.request.urlopen(req, timeout=45) as r:
         return json.loads(r.read().decode('utf-8'))

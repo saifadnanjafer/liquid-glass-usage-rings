@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UTC = dt.timezone.utc
 H, D = 3600, 86400
 
-# 20/12 Saif: one color family per service, gradient of shades outer -> inner ring/layer.
+# 20/12: one color family per service, gradient of shades outer -> inner ring/layer.
 PALETTE = {
     'claude': [(255, 140, 40), (255, 170, 80), (235, 110, 20), (255, 200, 130)],        # orange
     'codex': [(165, 95, 255), (195, 140, 255), (135, 60, 230), (210, 170, 255)],        # purple
@@ -65,7 +65,8 @@ def claude():
                 lim = ex.get('monthly_limit'); used = ex.get('used_credits')
                 p['notes'].append('Extra usage: ON' + (f' · {used}/{lim}' if lim else ''))
             else: p['notes'].append('Extra usage: off')
-    # Claude API (Console) budget, written by balance_index.py on Saif's HP. Optional; ignored when missing/old.
+    # Claude API (Console) budget, read from an optional local ROUTE_NOW.json {"claude_api": {credit_left_pct, spent_month_usd, budget_usd,
+    # reset_baghdad 'YYYY-MM-DD HH:MM' UTC+3}} that your own script may write. Ignored when missing/old.
     try:
         rp = os.path.join(HERE, 'ROUTE_NOW.json')
         if time.time() - os.path.getmtime(rp) < D:
@@ -130,7 +131,7 @@ def antigravity():
     return p
 
 def higgsfield():
-    # Read-only, manual snapshot (no live polling): Saif's choice, since Higgsfield has no local login
+    # Read-only, manual snapshot (no live polling): since Higgsfield has no local login
     # file like the others, and its only public API is a separate paid wallet, not the real subscription
     # balance. Ask Claude to recheck Higgsfield and call higgsfield_usage.write_snapshot() to refresh.
     p = _blank('higgsfield')
@@ -138,7 +139,7 @@ def higgsfield():
     if not d:
         p['error'] = 'No snapshot yet - ask Claude to check Higgsfield'; return p
     p['plan'] = d.get('plan'); p['age'] = d.get('age') or 0; p['stale'] = p['age'] > D
-    credits = d.get('credits'); cap = 3000  # 20/12 Saif: ring total is a fixed 3,000-credit allotment, not the balance itself
+    credits = d.get('credits'); cap = 3000  # ring total is a fixed 3,000-credit allotment, not the balance itself
     frac = None if credits is None else max(0.0, min(1.0, credits / cap))
     _add(p, 'Credits', frac, None, None)
     if credits is not None:
@@ -162,7 +163,7 @@ def time_left_frac(L):
     return max(0.0, min(1.0, (L['resets'] - now()).total_seconds() / L['window_s']))
 
 def balance_index(p):
-    """Saif's rule: credit left % / time left % of the main ring. >1 = spare quota, use this one more."""
+    """Balance rule: credit left % / time left % of the main ring. >1 = spare quota, use this one more."""
     if not p['layers']: return None
     L = p['layers'][0]; t = time_left_frac(L)
     if L['left'] is None or t is None: return None

@@ -56,7 +56,7 @@ def _fetch_raw():
     # on 429/network error fall back to the last good reading (< 6 h) instead of crashing.
     d = _cached(300)
     # 05/12: an EXPIRED/revoked login token makes oauth/usage answer 429 (not 401) forever. Detect it locally
-    # and stop polling the endpoint; Saif must run `claude` then /login once on the HP.
+    # and stop polling the endpoint; run `claude` then /login once on this PC.
     if d is None:
         try:
             exp = json.load(open(CRED, encoding='utf-8'))['claudeAiOauth'].get('expiresAt', 0) / 1000
@@ -66,7 +66,7 @@ def _fetch_raw():
             exp2 = json.load(open(CRED, encoding='utf-8'))['claudeAiOauth'].get('expiresAt', 0) / 1000
             if exp2 < time.time():
                 d = _cached(21600)
-                if d is None: raise RuntimeError('Claude login expired on HP - run claude /login')
+                if d is None: raise RuntimeError('Claude login expired - run claude /login')
     if d is None:
         try:
             d = _get()

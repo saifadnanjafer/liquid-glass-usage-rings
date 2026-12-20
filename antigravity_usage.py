@@ -1,4 +1,4 @@
-# Antigravity quota (11/12, Saif). Read from the local Antigravity language server; token file never leaves this PC.
+# Antigravity quota. Read from the local Antigravity language server; token file never leaves this PC.
 # Works only while Antigravity is open; otherwise the last good reading is returned (stale=True).
 # 11/12 b: also keeps the plan name, the prompt/flow credits and every model pool (not only the lowest one).
 import os, json, glob, time, urllib.request, datetime as dt

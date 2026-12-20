@@ -36,7 +36,7 @@ out.alpha_composite(c, (x0, 30 + Wt + 12))
 out.convert('RGB').save('demo.png')
 print('demo.png written')
 
-# 20/12: the "dot" style (Saif's reel): black tab on the right screen edge -> column of rings -> flyout / settings card
+# 20/12: the "dot" style : black tab on the right screen edge -> column of rings -> flyout / settings card
 import time, dot
 hf['layers'][0].update(amt_spent=679.0, amt_left=2321.0, amt_total=3000.0, unit='credits')
 keys = [p['key'] for p in ps]; data = {p['key']: p for p in ps}

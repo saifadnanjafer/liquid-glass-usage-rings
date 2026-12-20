@@ -121,9 +121,9 @@ wscript start.vbs
 The Higgsfield ring is read-only and never calls Higgsfield itself. Refresh its numbers whenever you like:
 ```python
 import higgsfield_usage as H
-H.write_snapshot(credits=2320.62, plan='Ultra',
-                  cashback={'label': 'Seedance 2.5 cashback', 'starts_at': '2026-12-03T19:56:54+00:00', 'ends_at': '2027-01-01T00:00:00+00:00'},
-                  offers=['Winter Unlimited sale live through Dec 21'])
+H.write_snapshot(credits=1500, plan='YOUR_PLAN',
+                  cashback={'label': 'Example cashback', 'starts_at': '2027-01-01T00:00:00+00:00', 'ends_at': '2027-01-31T00:00:00+00:00'},
+                  offers=['Example offer text'])
 ```
 Pass `cashback=None` and `offers=[]` when nothing is live. The outer ring tracks your credits against the highest
 balance ever recorded (so it reads 100% right after a top-up or monthly refill, and drains from there); the middle
@@ -133,6 +133,35 @@ ring, when present, drains as the cashback/offer window runs out.
 - It starts by itself with Windows and never takes focus.
 - Hover a drop for details (it grows while hovered), drag it to move, right-click or use the tray icon for settings.
 - Stop: run `stop.bat` (or right-click/tray → Quit). Start again: `start.vbs`.
+
+## For AI agents
+Exact steps an assistant can run for a user (Windows, PowerShell):
+```powershell
+# install (or update) and start
+irm https://raw.githubusercontent.com/saifadnanjafer/liquid-glass-usage-rings/main/install.ps1 | iex
+# run from a clone instead
+pip install -r requirements.txt ; pythonw rings.py
+# open the settings of the running widget
+pythonw rings.py --settings
+# stop
+.\stop.bat
+```
+- Settings live in `rings_settings.json` next to `rings.py` (created on first run, never committed).
+  `rings_settings.example.json` shows every key with placeholder values. Keys: `style` (`rings`/`dot`),
+  `dot_percent` (`left`/`used`), `size` (`S`/`M`/`L`), `layout` (`auto`/`horizontal`/`vertical`/`triangle`),
+  `glass` (`clear`/`frost`), `providers` (`claude`, `codex`, `antigravity`, `higgsfield` → true/false),
+  `show_percent`, `show_time_ring`, `hover_card`, `locked`, `pos` (null or `{cx, cy, edge}`), `refresh_seconds`,
+  `subscriptions` (list of `{service, name, price, currency, period, renews_day}`). Changes apply when the file is saved.
+- Higgsfield is never contacted: refresh its ring with `higgsfield_usage.write_snapshot(...)` (see above).
+- Logs: `rings.log` next to `rings.py`. More detail for coding agents is in `AGENTS.md`.
+
+## بالعربي (مختصر)
+أداة صغيرة لويندوز تعرض كم باقي من حدود الاستخدام مال Claude و Codex و Antigravity ورصيد Higgsfield، على شكل حلقات زجاجية
+أو بشكل «Dot» على حافة الشاشة. كلشي يشتغل على جهازك وما يرسل أي بيانات لأي مكان.
+- **التنصيب:** افتح PowerShell وشغّل السطر اللي بقسم *Install* فوق.
+- **الإعدادات:** كلك يمين على الحلقات، أو أيقونة التراي، أو **Ctrl+Alt+U**، أو زر الترس تحت العمود بستايل Dot.
+- **الإيقاف:** `stop.bat`. **التشغيل:** `start.vbs`.
+- الملف `rings_settings.example.json` مثال للإعدادات بقيم وهمية.
 
 ## Privacy
 Everything runs on your PC. The tool reads your existing local logins
@@ -162,7 +191,7 @@ standard `Shell_NotifyIconW` notification-area icon wired to the same settings m
 `dot.py` / `dotdraw.py` the Dot style (motion and input / drawing) · `settings.vbs` opens settings (Start-menu shortcut) ·
 `providers.py` one data shape for all services · `claude_usage.py` / `codex_usage.py` / `antigravity_usage.py` live
 readers · `higgsfield_usage.py` manual-snapshot reader/writer (no network calls) · `usage_gadget.py` helpers ·
-`install.ps1` · `start.vbs` · `stop.bat` · `AGENTS.md` (instructions for AI coding agents) · `llms.txt`
+`install.ps1` · `start.vbs` · `stop.bat` · `rings_settings.example.json` sample settings · `AGENTS.md` (instructions for AI coding agents) · `llms.txt`
 
 ## Contributing
 Issues and PRs welcome: macOS menu-bar port, Linux, more providers (Cursor, Copilot, Gemini CLI).

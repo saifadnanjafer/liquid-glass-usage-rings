@@ -1,5 +1,4 @@
-# Drawing for the "Dot" style, rebuilt 20/12 to match the reel Saif sent (DhADb9LOhX3; spec and frames in
-# BRAIN/ai-tools/liquid-glass-usage-rings/REEL_DOT_REFERENCE_20261220). Flat black and white, no glass, no blur:
+# Drawing for the "Dot" style. Flat black and white, no glass, no blur:
 # a black tab glued to the screen edge (white dot inside) that grows into a column of coloured rings, a black
 # flyout beside the hovered ring, a round gear tab, and a black settings card. No Win32 here: dot.py animates.
 import math, datetime as dt, functools
@@ -10,10 +9,10 @@ from card import fmt_td, fmt_age, fit
 
 BLACK, WHITE, GREY = (4, 6, 6), (255, 255, 255), (142, 142, 147)
 TRACK, SEG_BG, CHIP, LINE, CLOSE_BG, MINT = (44, 44, 48), (20, 20, 22), (44, 44, 48), (28, 28, 30), (28, 28, 30), (76, 255, 208)
-# Ring colours: the reel's flat tones, mapped onto Saif's service colours (Claude orange, Codex purple,
+# Ring colours: the reel's flat tones, mapped onto the service colours (Claude orange, Codex purple,
 # Antigravity blue, Higgsfield neon green). Codex purple and the mint are the reel's own samples.
 RING = {'claude': (255, 122, 89), 'codex': (180, 132, 255), 'antigravity': (90, 169, 255), 'higgsfield': (76, 255, 208)}
-# Sizes at 100 % (times u = Windows scaling x the Size setting). Numbers from the reel spec.
+# Sizes at 100 % (times u = Windows scaling x the Size setting). Numbers from the design reference.
 TAB_W, TAB_H, FIL = 14, 28, 6
 COL_W, ROW_H, COL_PAD = 64, 64, 8
 RING_D, STROKE = 40, 3.5
@@ -26,7 +25,7 @@ ICON_GEAR, ICON_PIN, ICON_PINNED, ICON_X = '\uE713', '\uE718', '\uE840', '\uE8BB
 # ---------------- fonts ----------------
 @functools.lru_cache(maxsize=96)
 def font(px, kind='reg'):
-    """Segoe UI Variable (closest to the reel's SF Pro), falling back to plain Segoe UI."""
+    """Segoe UI Variable (closest to SF Pro), falling back to plain Segoe UI."""
     px = max(6, int(round(px)))
     if kind == 'icon':
         for f in ('SegoeIcons.ttf', 'segmdl2.ttf'):
@@ -87,7 +86,7 @@ def dot_img(u, col):
     return _dot_cache[key]
 
 def _logo(dr, k, cx, cy, L, SS):
-    """White monochrome marks inside the rings (simple shapes in the reel's spirit, not the official logos)."""
+    """White monochrome marks inside the rings (simple shapes in that spirit, not the official logos)."""
     w = max(2, int(round(L * .16)))
     if k == 'claude':  # sunburst
         for i in range(12):

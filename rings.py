@@ -1,4 +1,4 @@
-# Liquid-glass usage rings v2 (11/12, Saif).
+# Liquid-glass usage rings v2.
 # One glass drop per service (Claude / Codex / Antigravity), each with layered inner rings for every limit.
 # Hover a drop -> info card.  Drag it anywhere -> it snaps to edges and re-arranges itself:
 #   left/right edge = vertical column, top/bottom edge = row, middle of the screen = triangle.
@@ -20,7 +20,7 @@ def log(*a):
     except Exception: pass
 
 DEFAULTS = {
-    "style": "rings",            # rings = liquid glass drops / dot = black tab on the screen edge that opens a column of rings (reel style)
+    "style": "rings",            # rings = liquid glass drops / dot = black tab on the screen edge that opens a column of rings
     "dot_percent": "left",       # dot style: the % under each ring is "left" or "used" (show_percent off = nothing)
     "size": "M",                 # S / M / L
     "layout": "auto",            # auto / horizontal / vertical / triangle
@@ -38,7 +38,7 @@ DEFAULTS = {
 SIZES = {'S': 44, 'M': 58, 'L': 74}
 MIN_SCALE = 0.62     # idle drop size, as a fraction of the full ring diameter
 HOVER_EASE = 0.28    # per-tick step toward the grow/shrink target (~0.5s to settle at 60ms ticks)
-# 20/12 speed pass (Saif: "slow and freezes"). Poll rates and how often the glass re-reads the screen behind it.
+# 20/12 speed pass. Poll rates and how often the glass re-reads the screen behind it.
 POLL_ACTIVE_MS = 60      # hovering / animating
 POLL_IDLE_MS = 250       # nothing hovered, nothing moving
 POLL_AWAY_MS = 700       # no keyboard/mouse input for AWAY_S
@@ -46,7 +46,7 @@ AWAY_S = 300             # 5 minutes without input = away
 AWAY_REFRESH_S = 900     # while away, fetch usage at most every 15 minutes
 BG_TTL_S = 2.0           # re-read the screen behind the drops at most this often (cheap: one small BitBlt)
 TFRAC_STEPS = 360        # time-left ring/notch moves in 1-degree steps, so it does not force a redraw every tick
-# 20/12 "dot" style (Saif's reel DhADb9LOhX3): drawn and animated by dot.py / dotdraw.py in this same window.
+# 20/12 "dot" style: drawn and animated by dot.py / dotdraw.py in this same window.
 WM_SHOW_MENU = 0x8000 + 2   # WM_APP + 2: "open settings" from `rings.py --settings` (Start-menu shortcut)
 WM_HOTKEY, HOTKEY_ID = 0x0312, 1   # Ctrl+Alt+U opens settings from anywhere
 
@@ -239,7 +239,7 @@ class Rings:
     def enabled(s):
         return [k for k in ('claude', 'codex', 'antigravity', 'higgsfield') if s.st['providers'].get(k, True)]
     def tick(s):
-        # 20/12 speed: while Saif is away from the PC, fetch at most every AWAY_REFRESH_S (poll() catches up
+        # 20/12 speed: while you are away from the PC, fetch at most every AWAY_REFRESH_S (poll() catches up
         # the moment he is back). Fetching itself always happens off the UI thread.
         if not (s._away and s.fetched and time.time() - s.fetched < AWAY_REFRESH_S): s.work()
         s.root.after(int(max(30, s.st.get('refresh_seconds', 120))) * 1000, s.tick)
@@ -516,7 +516,7 @@ class Rings:
         u32.AppendMenuW(m, MF_STRING | MF_GRAY, mid('title'), 'Usage Rings  ·  settings  (Ctrl+Alt+U)')
         u32.AppendMenuW(m, MF_SEP, 0, None)
         sub('Style', [(f'style:{z}', lab, st.get('style', 'rings') == z) for z, lab in
-                      (('rings', 'Liquid glass rings'), ('dot', 'Dot  ·  black tab on the screen edge (reel style)'))])
+                      (('rings', 'Liquid glass rings'), ('dot', 'Dot  ·  black tab on the screen edge'))])
         sub('Rings to show', [(f'prov:{k}', P.NAMES[k], st['providers'].get(k, True)) for k in ('claude', 'codex', 'antigravity', 'higgsfield')])
         sub('Size', [(f'size:{z}', lab, st.get('size') == z) for z, lab in (('S', 'Small'), ('M', 'Medium'), ('L', 'Large'))])
         sub('Arrange', [(f'layout:{z}', lab, st.get('layout', 'auto') == z) for z, lab in

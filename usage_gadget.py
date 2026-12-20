@@ -1,4 +1,4 @@
-# Usage gadget for Saif's HP: Claude + Codex tokens and time left. Reads local logs only.
+# Usage gadget helpers: Claude + Codex tokens and time left. Reads local logs only.
 import os, json, glob, time, datetime as dt, threading, tkinter as tk
 HOME = os.path.expanduser('~')
 CLAUDE_DIR = os.path.join(HOME, r'AppData\Local\Claude-Data')

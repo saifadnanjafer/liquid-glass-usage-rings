@@ -1,0 +1,18 @@
+{
+  "style": "rings",
+  "dot_percent": "left",
+  "size": "M",
+  "layout": "auto",
+  "glass": "clear",
+  "providers": {"claude": true, "codex": true, "antigravity": true, "higgsfield": false},
+  "show_percent": true,
+  "show_time_ring": true,
+  "hover_card": true,
+  "locked": false,
+  "pos": null,
+  "refresh_seconds": 120,
+  "subscriptions": [
+    {"service": "claude", "name": "YOUR_CLAUDE_PLAN", "price": 0, "currency": "USD", "period": "month", "renews_day": 1},
+    {"service": "codex", "name": "YOUR_CHATGPT_PLAN", "price": 0, "currency": "USD", "period": "month", "renews_day": 1}
+  ]
+}

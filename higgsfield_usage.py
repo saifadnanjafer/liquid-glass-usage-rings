@@ -1,6 +1,6 @@
 # Higgsfield credits + cashback: manual snapshot, never a live call.
 # Higgsfield has no local login file like Claude/Codex/Antigravity, and its only public API
-# (open.higgsfield.ai) is a separate paid wallet, not the real subscription balance. Saif chose a
+# (open.higgsfield.ai) is a separate paid wallet, not the real subscription balance. This tool uses a
 # manual snapshot over handing the gadget a browser session cookie. Read-only by construction:
 # this file never talks to Higgsfield, it only reads/writes a local cache.
 # Refresh: ask Claude to recheck Higgsfield (balance + any live offer) and call write_snapshot().
