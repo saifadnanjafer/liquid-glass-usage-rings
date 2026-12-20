@@ -23,7 +23,7 @@ ps = [prov('claude', 'Max 20x', [('Weekly · all models', .38, 19 * h, 7 * P.D),
       prov('codex', 'ChatGPT Pro', [('Weekly', .87, 125 * h, 7 * P.D)], ['Credits: 46,089']),
       prov('antigravity', 'Google AI Pro', [('Gemini models · 5-hour', .43, 1.2 * h, 5 * P.H), ('Claude models · 5-hour', 1.0, 4 * h, 5 * P.H)], [])]
 hf = P._blank('higgsfield'); hf['plan'] = 'Ultra'
-P._add(hf, 'Credits', 2321 / 3000, None, None); P._add(hf, 'Cashback live', .43, now + 290 * h, 29 * P.D)
+P._add(hf, 'Credits', 2321 / 3000, None, None); hf['layers'][0]['extra'] = '2,321 of 3,000 credits'; P._add(hf, 'Cashback live', .43, now + 290 * h, 29 * P.D)
 ps.append(hf)
 out = src.copy(); d = 96; Wt = int(d * 1.3); x0 = 40
 for i, p in enumerate(ps):
@@ -35,3 +35,11 @@ c = card.render(ps[0], {'subscriptions': [{'service': 'claude', 'name': 'Claude 
 out.alpha_composite(c, (x0, 30 + Wt + 12))
 out.convert('RGB').save('demo.png')
 print('demo.png written')
+
+# 20/12: the "dot" style -- a tiny white dot, and the one panel that grows out of it (same sample numbers)
+import dot
+keys = [p['key'] for p in ps]; data = {p['key']: p for p in ps}
+pan = dot.panel(data, keys, {}, 1.25, bg=src.crop((70, 40, 70 + 460, 40 + 480)).convert('RGB'), best='claude', fetched_at=dt.datetime.now().timestamp() - 60)
+out2 = src.crop((0, 0, 560, 560)).copy(); out2.alpha_composite(dot.dot_image(36, 1.25, True), (28, 26))
+out2.alpha_composite(pan, (62, 40)); out2.convert('RGB').save('demo_dot.png')
+print('demo_dot.png written')

@@ -7,3 +7,5 @@ rings_settings.json.tmp
 rings.log*
 *_cache.json
 ROUTE_NOW.json
+rings_fault.log
+rings.ico

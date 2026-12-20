@@ -5,7 +5,10 @@
 One small **liquid-glass** drop per service sits on your desktop. Each drop has **layered inner rings**, one per limit
 (or, for Higgsfield, credits on the outer ring and any live cashback offer as a middle ring). Drops sit small and
 **grow when you hover them, shrinking back the moment you move away** — hover one to open its full info card.
-Right-click (or the tray icon) opens settings.
+Prefer something quieter? Switch the **style** to **Dot**: one tiny white dot that opens a single iOS-style glass panel
+with every service at once.
+**Settings:** right-click the rings or the dot, click the tray icon, press **Ctrl+Alt+U** anywhere, or open
+**Start → Usage Rings Settings**.
 
 ![Liquid Glass Usage Rings demo](demo.png)
 
@@ -41,6 +44,21 @@ and less often again after 5 minutes without keyboard or mouse input.
 Drops idle at a reduced size so they stay unobtrusive, and smoothly grow to full size only while your cursor is over
 them (the hit area is the full tile, so you don't need to land exactly on the small idle circle) — then ease back
 down once you move away.
+
+## Two styles
+Right-click → **Style**:
+- **Liquid glass rings** (default): one glass drop per service, as above.
+- **Dot**: a tiny white dot (it grows a coloured ring if any service drops under 15% left). Hover it, or click it to
+  pin it open, and one glass panel grows out of it with smooth motion: every service's % left as a gradient bar, when
+  it resets, the other limits, and money/credits wherever the service reports them (Claude API budget spent,
+  Codex credits, Higgsfield credits of 3,000, plan prices you add in the settings file). Same data, same settings.
+
+![Dot style](demo_dot.png)
+
+## Open the settings
+Right-click a drop or the dot · click the tray icon (four coloured arcs) · **Ctrl+Alt+U** from anywhere ·
+**Start → Usage Rings Settings**. If the saved position is on a monitor that is no longer there, the rings move back
+to the top-centre by themselves.
 
 ## Tool panel
 A small tray icon ("Usage Rings") lives in the notification area — click it any time for the same settings menu as
@@ -135,7 +153,8 @@ The grow/shrink-on-hover animation eases each drop's diameter toward its target 
 standard `Shell_NotifyIconW` notification-area icon wired to the same settings menu as a right-click.
 
 ## Files
-`rings.py` window, drag, menu, hover animation, tray icon · `liquid.py` glass renderer · `card.py` hover card ·
+`rings.py` window, drag, menu, hover animation, tray icon, hotkey · `liquid.py` glass renderer · `card.py` hover card ·
+`dot.py` the dot style (dot + panel) · `settings.vbs` opens settings (Start-menu shortcut) ·
 `providers.py` one data shape for all services · `claude_usage.py` / `codex_usage.py` / `antigravity_usage.py` live
 readers · `higgsfield_usage.py` manual-snapshot reader/writer (no network calls) · `usage_gadget.py` helpers ·
 `install.ps1` · `start.vbs` · `stop.bat` · `AGENTS.md` (instructions for AI coding agents) · `llms.txt`

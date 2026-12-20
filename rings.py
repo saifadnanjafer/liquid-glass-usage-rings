@@ -7,7 +7,7 @@ import ctypes, os, sys, json, time, math, threading, traceback, queue, zlib, dat
 from ctypes import wintypes as W
 from PIL import Image
 import numpy as np
-import liquid, providers as P, card
+import liquid, providers as P, card, dot
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.join(HERE, 'rings_settings.json')
@@ -20,6 +20,7 @@ def log(*a):
     except Exception: pass
 
 DEFAULTS = {
+    "style": "rings",            # rings = liquid glass drops / dot = tiny white dot that opens one panel (iOS style)
     "size": "M",                 # S / M / L
     "layout": "auto",            # auto / horizontal / vertical / triangle
     "glass": "clear",            # clear / frost
@@ -44,6 +45,13 @@ AWAY_S = 300             # 5 minutes without input = away
 AWAY_REFRESH_S = 900     # while away, fetch usage at most every 15 minutes
 BG_TTL_S = 2.0           # re-read the screen behind the drops at most this often (cheap: one small BitBlt)
 TFRAC_STEPS = 360        # time-left ring/notch moves in 1-degree steps, so it does not force a redraw every tick
+# 20/12 "dot" style (Saif, after an iOS-inspired reel): tiny white dot, panel grows out of it.
+DOT_WIN = 30             # dot window size at 100% scaling (the dot itself is ~10 px; the rest is its shadow/glow)
+ANIM_OPEN_S, ANIM_CLOSE_S, ANIM_MS = 0.22, 0.16, 15
+PANEL_REUSE_S = 300      # a pre-drawn panel (and the glass behind it) is reused for up to 5 minutes
+LOW_LEFT = 0.15          # a service under 15% left puts a coloured ring around the dot
+WM_SHOW_MENU = 0x8000 + 2   # WM_APP + 2: "open settings" from `rings.py --settings` (Start-menu shortcut)
+WM_HOTKEY, HOTKEY_ID = 0x0312, 1   # Ctrl+Alt+U opens settings from anywhere
 
 def load_settings():
     s = json.loads(json.dumps(DEFAULTS))
@@ -135,7 +143,7 @@ class BMIH(ctypes.Structure):
                 ('biBitCount', W.WORD), ('biCompression', W.DWORD), ('biSizeImage', W.DWORD),
                 ('biXPelsPerMeter', ctypes.c_long), ('biYPelsPerMeter', ctypes.c_long), ('biClrUsed', W.DWORD), ('biClrImportant', W.DWORD)]
 
-def push(hwnd, img, x, y):
+def push(hwnd, img, x, y, alpha=255):
     img = img.convert('RGBA'); w, h = img.size
     arr = np.asarray(img, dtype=np.uint16); al = arr[..., 3:4]
     rgb = (arr[..., :3] * al // 255).astype(np.uint8)
@@ -144,7 +152,7 @@ def push(hwnd, img, x, y):
     bmi = BMIH(ctypes.sizeof(BMIH), w, h, 1, 32, 0, 0, 0, 0, 0, 0); bits = ctypes.c_void_p()
     hbmp = gdi.CreateDIBSection(hdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
     ctypes.memmove(bits, data, len(data)); old = gdi.SelectObject(hdc, hbmp)
-    src = W.POINT(0, 0); size = W.SIZE(w, h); dst = W.POINT(int(x), int(y)); bl = BLEND(0, 0, 255, 1)
+    src = W.POINT(0, 0); size = W.SIZE(w, h); dst = W.POINT(int(x), int(y)); bl = BLEND(0, 0, int(alpha), 1)
     u32.UpdateLayeredWindow(hwnd, hdc_s, ctypes.byref(dst), ctypes.byref(size), hdc, ctypes.byref(src), 0, ctypes.byref(bl), 2)
     gdi.SelectObject(hdc, old); gdi.DeleteObject(hbmp); gdi.DeleteDC(hdc); u32.ReleaseDC(None, hdc_s)
 
@@ -156,6 +164,22 @@ def monitor(x, y):
     u32.GetMonitorInfoW(u32.MonitorFromPoint(W.POINT(int(x), int(y)), 2), ctypes.byref(mi))
     m, w = mi.rcMonitor, mi.rcWork
     return (m.left, m.top, m.right, m.bottom), (w.left, w.top, w.right, w.bottom)
+
+ICON = os.path.join(HERE, 'rings.ico')
+def tray_icon():
+    """A recognisable tray icon (four coloured arcs on dark glass) instead of the blank Windows one."""
+    try:
+        if not os.path.exists(ICON):
+            from PIL import ImageDraw
+            im = Image.new('RGBA', (256, 256), (0, 0, 0, 0)); dr = ImageDraw.Draw(im)
+            dr.ellipse((8, 8, 248, 248), fill=(24, 24, 32, 255))
+            for i, k in enumerate(('claude', 'codex', 'antigravity', 'higgsfield')):
+                r = 104 - i * 24; dr.arc((128 - r, 128 - r, 128 + r, 128 + r), -90, 200, fill=tuple(P.PALETTE[k][0]) + (255,), width=18)
+            im.save(ICON, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (256, 256)])
+        u32.LoadImageW.restype = W.HANDLE
+        u32.LoadImageW.argtypes = [W.HINSTANCE, W.LPCWSTR, W.UINT, ctypes.c_int, ctypes.c_int, W.UINT]
+        return u32.LoadImageW(None, ICON, 1, 0, 0, 0x10 | 0x40)  # IMAGE_ICON, LR_LOADFROMFILE | LR_DEFAULTSIZE
+    except Exception: log('tray icon', traceback.format_exc()); return None
 
 # ---------------- menu ids ----------------
 MID = {}
@@ -173,6 +197,8 @@ class Rings:
         # 20/12 speed: fetches run in worker threads and hand results back through this queue; only the Tk
         # thread touches Tk (calling root.after from a worker thread is not thread-safe and can hang Tk).
         s.q = queue.Queue(); s._fetching = set(); s._flock = threading.Lock(); s._bg = None; s._card_cache = {}; s._away = False; s.fetched_at = {}
+        s.pstate = 'closed'; s.pimg = None; s.prect = None; s.panchor = None; s.anim = None; s.pinned = False
+        s.fix_offscreen()
         hinst = k32.GetModuleHandleW(None)
         s._proc = WNDPROC(s.wndproc)
         wc = WNDCLASSEXW(); wc.cbSize = ctypes.sizeof(WNDCLASSEXW); wc.style = 0x8  # CS_DBLCLKS
@@ -186,6 +212,9 @@ class Rings:
             except Exception: pass
         u32.ShowWindow(s.hwnd, 4)
         s.apply_lock(); s.add_tray()
+        try:  # Ctrl+Alt+U = settings menu from anywhere (MOD_ALT|MOD_CONTROL|MOD_NOREPEAT)
+            if not u32.RegisterHotKey(s.hwnd, HOTKEY_ID, 0x1 | 0x2 | 0x4000, 0x55): log('hotkey Ctrl+Alt+U is taken by another app')
+        except Exception: log('hotkey', traceback.format_exc())
         s.render(); s.tick(); s.poll(); s.watch_settings()
 
     # ---------- tray tool panel ----------
@@ -193,10 +222,17 @@ class Rings:
         try:
             nid = NOTIFYICONDATAW(); nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
             nid.hWnd = s.hwnd; nid.uID = 1; nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
-            nid.uCallbackMessage = WM_TRAYICON; nid.hIcon = u32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
-            nid.szTip = 'Usage Rings - tool panel (click for settings)'
+            nid.uCallbackMessage = WM_TRAYICON; nid.hIcon = tray_icon() or u32.LoadIconW(None, ctypes.c_void_p(IDI_APPLICATION))
+            nid.szTip = 'Usage Rings - click for settings (or Ctrl+Alt+U)'
             shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)); s._tray = nid
         except Exception: log('tray add', traceback.format_exc())
+    def fix_offscreen(s):
+        """A position saved on a monitor that is gone (or dragged off the edge) left the drops half off-screen,
+        too hard to right-click. Put them back at top-centre; every other setting is kept."""
+        pos = s.st.get('pos') or {}
+        if pos.get('cx') is None: return
+        if not u32.MonitorFromPoint(W.POINT(int(pos['cx']), int(pos['cy'])), 0):  # MONITOR_DEFAULTTONULL
+            log('saved position', pos, 'is off every screen -> top-centre'); s.st['pos'] = None; save_settings(s.st)
     def remove_tray(s):
         try:
             if getattr(s, '_tray', None): shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(s._tray))
@@ -236,7 +272,12 @@ class Rings:
     def apply(s, out):
         # no cache wipe: per-drop keys notice changed data, so only the drops whose numbers changed redraw
         s.data.update(out); s.fetched = time.time(); s.fetched_at.update({k: s.fetched for k in out}); s._card_cache = {}; s.render()
-        if s.card_shown is not None: s.show_card(s.card_shown, force=True)
+        if s.dotmode():
+            if s.pstate == 'open': s.build_panel(); s.panel_frame(1.0)
+            elif s.pstate == 'closed':  # draw it now, while nobody is waiting, so the next hover opens instantly
+                try: s.build_panel()
+                except Exception: log('panel', traceback.format_exc())
+        elif s.card_shown is not None: s.show_card(s.card_shown, force=True)
 
     # ---------- geometry ----------
     def diam(s): return int(SIZES.get(s.st.get('size', 'M'), 58) * SCALE)
@@ -250,8 +291,10 @@ class Rings:
         if cx < ml + w * .12 or cx > mr - w * .12: return 'vertical'
         if cy < mt + h * .14 or cy > mb - h * .14: return 'horizontal'
         return 'triangle' if n == 3 else 'horizontal'
+    def dotmode(s): return s.st.get('style', 'rings') == 'dot'
     def place(s):
         """-> tile size, gap, list of tile offsets, canvas W,H, window x,y, layout"""
+        if s.dotmode(): return s.place_dot()
         d = s.diam(); Wt = int(d * 1.3); gap = int(d * .08); n = max(1, len(s.enabled()))
         pos = s.st.get('pos') or {}
         if pos.get('cx') is None:
@@ -270,6 +313,19 @@ class Rings:
         elif edge == 'right': x = mr - Wc + inset
         x = max(ml - inset, min(x, mr - Wc + inset)); y = max(mt - inset, min(y, mb - Hc + inset))
         return d, Wt, offs, Wc, Hc, x, y, kind
+
+    def place_dot(s):
+        Wt = int(DOT_WIN * SCALE); pos = s.st.get('pos') or {}
+        if pos.get('cx') is None:
+            (ml, mt, mr, mb), _ = monitor(0, 0); pos = {'cx': (ml + mr) // 2, 'cy': mt, 'edge': 'top'}; s.st['pos'] = pos
+        cx, cy = pos['cx'], pos['cy']; (ml, mt, mr, mb), _ = monitor(cx, cy); edge = pos.get('edge'); inset = int(Wt * .1)
+        x, y = int(cx - Wt / 2), int(cy - Wt / 2)
+        if edge == 'top': y = mt - inset
+        elif edge == 'bottom': y = mb - Wt + inset
+        elif edge == 'left': x = ml - inset
+        elif edge == 'right': x = mr - Wt + inset
+        x = max(ml - inset, min(x, mr - Wt + inset)); y = max(mt - inset, min(y, mb - Wt + inset))
+        return Wt, Wt, [(0, 0)], Wt, Wt, x, y, 'dot'
 
     # ---------- drawing ----------
     def spec(s, k):
@@ -299,6 +355,7 @@ class Rings:
         return moving
     def render(s):
         if s.drag: return
+        if s.dotmode(): return s.render_dot()
         d, Wt, offs, Wc, Hc, x, y, kind = s.place(); ks = s.enabled(); b = s.best()
         # 20/12 perf: step_scale's return tells poll() whether an easing animation is still running, so it
         # can slow its own tick rate down at idle instead of always polling (and redrawing) at 60ms forever.
@@ -330,6 +387,71 @@ class Rings:
             s.tiles.append((x + ox + Wt / 2, y + oy + Wt / 2, Wt / 2, k))  # generous hit box = full cell, so a minimized drop is still easy to hover
         push(s.hwnd, canvas, x, y); s.frame = (x, y, Wc, Hc, kind); s.cache = {'key': key, 'tiles': new_tcache}
 
+    def low_color(s):
+        """Colour of the service with the least left, if any is under LOW_LEFT (ring around the dot)."""
+        low = None
+        for k in s.enabled():
+            p = s.data.get(k); L = (p or {}).get('layers') or []
+            if L and L[0].get('left') is not None and L[0]['left'] < LOW_LEFT and (low is None or L[0]['left'] < low[0]): low = (L[0]['left'], k)
+        return tuple(P.PALETTE[low[1]][0]) if low else None
+    def render_dot(s):
+        Wt, _, _, Wc, Hc, x, y, kind = s.place(); hot = s.hover == 0 or s.pstate in ('opening', 'open')
+        halo = s.low_color(); key = ('dot', x, y, Wt, hot, halo)
+        s.tiles = [(x + Wt / 2, y + Wt / 2, Wt * .62, 'dot')]; s.frame = (x, y, Wc, Hc, kind); s._moving = False
+        if s.cache.get('key') == key: return
+        push(s.hwnd, dot.dot_image(Wt, SCALE, hot, halo), x, y); s.cache = {'key': key}
+
+    # ---------- dot panel: grows out of the dot ----------
+    def build_panel(s, reuse=False):
+        """Place and draw the panel. reuse=True keeps an image drawn in the last PANEL_REUSE_S for the same data and
+        place (it is pre-drawn when new data lands, so hovering the dot opens it at once)."""
+        ks = s.enabled(); x, y, Wc, Hc, kind = s.frame; cx, cy = x + Wc / 2, y + Hc / 2
+        ft = max(s.fetched_at.values()) if s.fetched_at else None
+        pkey = (tuple(ks), ft, s.best(), x, y, int(time.time() // 60), s.st.get('style'))
+        if reuse and s.pimg is not None and getattr(s, '_pkey', None) == pkey and time.time() - getattr(s, '_pt', 0) < PANEL_REUSE_S: return
+        pw, ph = dot.panel_size({k: s.data.get(k) for k in ks}, ks, SCALE)
+        (ml, mt, mr, mb), (wl, wt, wr, wb) = monitor(cx, cy); gap = int(4 * SCALE); edge = (s.st.get('pos') or {}).get('edge')
+        side = edge in ('left', 'right') or (edge is None and (cx < ml + (mr - ml) * .2 or cx > mr - (mr - ml) * .2))
+        if side: px = x + Wc + gap if cx < (ml + mr) / 2 else x - pw - gap; py = cy - 40 * SCALE
+        else: px = cx - pw / 2; py = y + Hc + gap if cy < (mt + mb) / 2 else y - ph - gap
+        px = int(max(wl, min(px, wr - pw))); py = int(max(wt, min(py, wb - ph)))
+        bg = liquid.grab((px, py, px + pw, py + ph))
+        s.pimg = dot.panel({k: s.data.get(k) for k in ks}, ks, s.st, SCALE, bg=bg, best=s.best(), fetched_at=ft)
+        s.prect = (px, py, s.pimg.width, s.pimg.height); s.panchor = (cx, cy); s._pkey = pkey; s._pt = time.time()
+    def open_panel(s):
+        if s.pstate in ('open', 'opening'): return
+        try: s.build_panel(reuse=True)
+        except Exception: log('panel', traceback.format_exc()); return
+        s.pstate = 'opening'; s.anim = time.time(); s.panel_frame(0.0); u32.ShowWindow(s.card, 4)
+    def close_panel(s, now=False):
+        if s.pstate in ('closed', 'closing'): return
+        if now or s.pimg is None:
+            u32.ShowWindow(s.card, 0); s.pstate = 'closed'; s.anim = None; return
+        s.pstate = 'closing'; s.anim = time.time()
+    def panel_frame(s, prog):
+        """Draw the panel at prog 0..1: scaled from the dot's corner and faded in (iOS-like spring-out)."""
+        if s.pimg is None: return
+        px, py, pw, ph = s.prect; ax, ay = s.panchor; k = .55 + .45 * prog
+        if prog >= .999: img, nx, ny = s.pimg, px, py
+        else:
+            img = s.pimg.resize((max(1, int(pw * k)), max(1, int(ph * k))), Image.BILINEAR)
+            nx, ny = int(ax + (px - ax) * k), int(ay + (py - ay) * k)
+        push(s.card, img, nx, ny, alpha=255 * max(0.0, min(1.0, prog)))
+    def step_anim(s):
+        if s.anim is None: return
+        dur = ANIM_OPEN_S if s.pstate == 'opening' else ANIM_CLOSE_S
+        t = min(1.0, (time.time() - s.anim) / dur); e = 1 - (1 - t) ** 3
+        if s.pstate == 'opening':
+            s.panel_frame(e)
+            if t >= 1: s.pstate = 'open'; s.anim = None
+        elif s.pstate == 'closing':
+            s.panel_frame(1 - e)
+            if t >= 1: u32.ShowWindow(s.card, 0); s.pstate = 'closed'; s.anim = None
+    def over_panel(s, x, y):
+        if s.pstate not in ('open', 'opening') or not s.prect: return False
+        px, py, pw, ph = s.prect; mg = 12 * SCALE
+        return px - mg <= x <= px + pw + mg and py - mg <= y <= py + ph + mg
+
     def backdrop(s, x, y, Wc, Hc):
         """What is on screen behind the whole widget: one small BitBlt, re-read at most every BG_TTL_S
         (or at once if the widget moved/resized). Each drop crops its own square out of it."""
@@ -340,6 +462,7 @@ class Rings:
 
     # ---------- hover card ----------
     def show_card(s, i, force=False):
+        if s.dotmode(): return s.open_panel() if i is not None else None
         if not s.st.get('hover_card', True) or i is None or i >= len(s.tiles): return s.hide_card()
         if s.card_shown == i and not force: return
         cx, cy, r, k = s.tiles[i]; p = s.data.get(k)
@@ -365,6 +488,7 @@ class Rings:
         px = max(wl + 4, min(px, wr - cw - 4)); py = max(wt + 4, min(py, wb - ch - 4))
         push(s.card, im, px, py); u32.ShowWindow(s.card, 4); s.card_shown = i
     def hide_card(s):
+        if s.dotmode(): return s.close_panel(now=True)
         if s.card_shown is not None: u32.ShowWindow(s.card, 0); s.card_shown = None
 
     # ---------- input ----------
@@ -389,9 +513,29 @@ class Rings:
             if s.drag:
                 dx0, dy0, wx, wy = s.drag['start']
                 nx, ny = wx + x - dx0, wy + y - dy0
-                if abs(x - dx0) + abs(y - dy0) > 3: s.drag['moved'] = True
+                if abs(x - dx0) + abs(y - dy0) > 3:
+                    if not s.drag['moved'] and s.dotmode(): s.pinned = False; s.close_panel(now=True)
+                    s.drag['moved'] = True
                 u32.SetWindowPos(s.hwnd, None, int(nx), int(ny), 0, 0, 0x1 | 0x4 | 0x10)
                 s.drag['now'] = (nx, ny)
+            elif s.dotmode():
+                h = s.hit(x, y)
+                if h != s.hover: s.hover = h
+                # open while hovering the dot (if "info card on hover" is on) or after a click; stay open while
+                # the mouse is on the panel itself; close a moment after it leaves both.
+                want = s.pinned or (h is not None and s.st.get('hover_card', True)) or (s.pstate != 'closed' and s.over_panel(x, y))
+                if want and s.pstate in ('closed', 'closing'): s.pstate = 'closed'; s.open_panel()
+                elif not want and s.pstate in ('open', 'opening'): s.close_panel()
+                s.step_anim(); s.render()
+                if s.pstate == 'closed' and not away and getattr(s, '_pmin', None) != int(time.time() // 60):
+                    s._pmin = int(time.time() // 60)  # keep a fresh panel ready (its clock and "updated" are per minute)
+                    try: s.build_panel(reuse=True)
+                    except Exception: log('panel', traceback.format_exc())
+                if s.st.get('locked'):
+                    ctrl = bool(u32.GetAsyncKeyState(0x11) & 0x8000) and h is not None
+                    if ctrl != s.ctrl_unlock: s.ctrl_unlock = ctrl; s.apply_lock()
+                if s.anim is not None: delay = ANIM_MS
+                elif h is None and s.pstate == 'closed': delay = POLL_AWAY_MS if away else POLL_IDLE_MS
             else:
                 h = s.hit(x, y)
                 if h != s.hover:
@@ -410,6 +554,11 @@ class Rings:
         s.root.after(delay, s.poll)
     def end_drag(s):
         dr = s.drag; s.drag = None
+        if dr and not dr.get('moved') and s.dotmode():  # a click on the dot pins the panel open / closes it
+            s.pinned = not s.pinned
+            if s.pinned: s.pstate = 'closed' if s.pstate == 'closing' else s.pstate; s.open_panel()
+            else: s.close_panel()
+            return
         if not dr or not dr.get('moved'): return
         nx, ny = dr['now']; x, y, Wc, Hc, kind = s.frame
         cx, cy = nx + Wc / 2, ny + Hc / 2
@@ -424,7 +573,9 @@ class Rings:
             if msg == WM_MOUSEACTIVATE: return 3  # MA_NOACTIVATE
             if msg == WM_LBUTTONDOWN:
                 x, y = cursor(); fx, fy = s.frame[0], s.frame[1]
-                s.drag = {'start': (x, y, fx, fy), 'now': (fx, fy), 'moved': False}; s.hide_card(); u32.SetCapture(hwnd); return 0
+                s.drag = {'start': (x, y, fx, fy), 'now': (fx, fy), 'moved': False}
+                if not s.dotmode(): s.hide_card()
+                u32.SetCapture(hwnd); return 0
             if msg == WM_LBUTTONUP:
                 u32.ReleaseCapture(); s.end_drag(); return 0
             if msg == WM_LBUTTONDBLCLK:
@@ -433,6 +584,8 @@ class Rings:
                 s.hide_card(); s.root.after(1, s.menu); return 0
             if msg == WM_TRAYICON and (lp & 0xFFFF) in (WM_LBUTTONUP, WM_RBUTTONUP, WM_LBUTTONDBLCLK):
                 s.hide_card(); s.root.after(1, s.menu); return 0
+            if (msg == WM_HOTKEY and wp == HOTKEY_ID) or msg == WM_SHOW_MENU:
+                s.pinned = False; s.hide_card(); s.root.after(1, s.menu); return 0
         except Exception: log('wndproc', traceback.format_exc())
         return u32.DefWindowProcW(hwnd, msg, wp, lp)
 
@@ -445,8 +598,10 @@ class Rings:
             h = u32.CreatePopupMenu(); subs.append(h)
             for name, label, on in items: u32.AppendMenuW(h, MF_STRING | chk(on), mid(name), label)
             u32.AppendMenuW(m, MF_POPUP, h, title)
-        u32.AppendMenuW(m, MF_STRING | MF_GRAY, mid('title'), 'Usage Rings  ·  settings')
+        u32.AppendMenuW(m, MF_STRING | MF_GRAY, mid('title'), 'Usage Rings  ·  settings  (Ctrl+Alt+U)')
         u32.AppendMenuW(m, MF_SEP, 0, None)
+        sub('Style', [(f'style:{z}', lab, st.get('style', 'rings') == z) for z, lab in
+                      (('rings', 'Liquid glass rings'), ('dot', 'Dot  ·  hover or click it to open one panel'))])
         sub('Rings to show', [(f'prov:{k}', P.NAMES[k], st['providers'].get(k, True)) for k in ('claude', 'codex', 'antigravity', 'higgsfield')])
         sub('Size', [(f'size:{z}', lab, st.get('size') == z) for z, lab in (('S', 'Small'), ('M', 'Medium'), ('L', 'Large'))])
         sub('Arrange', [(f'layout:{z}', lab, st.get('layout', 'auto') == z) for z, lab in
@@ -477,6 +632,7 @@ class Rings:
             st['providers'][v] = not st['providers'].get(v, True)
             if not any(st['providers'].values()): st['providers'][v] = True
             if st['providers'][v]: s.work()
+        elif k == 'style': s.pinned = False; s.close_panel(now=True); st['style'] = v
         elif k == 'size': st['size'] = v
         elif k == 'layout': st['layout'] = v
         elif k == 'glass': st['glass'] = v; liquid.MODE = v
@@ -487,7 +643,10 @@ class Rings:
         elif name == 'edit': save_settings(st); os.startfile(SETTINGS); return
         elif name == 'folder': os.startfile(HERE); return
         elif name == 'quit':
-            s.remove_tray(); u32.ShowWindow(s.hwnd, 0); u32.ShowWindow(s.card, 0); s.root.destroy(); return
+            s.remove_tray()
+            try: u32.UnregisterHotKey(s.hwnd, HOTKEY_ID)
+            except Exception: pass
+            u32.ShowWindow(s.hwnd, 0); u32.ShowWindow(s.card, 0); s.root.destroy(); return
         else: return
         save_settings(st); s.st_mtime = os.path.getmtime(SETTINGS); s.cache = {}; s.hover = None; s.render()
     def refresh_now(s):
@@ -497,13 +656,32 @@ class Rings:
         try:
             mt = os.path.getmtime(SETTINGS)
             if mt != s.st_mtime:
-                s.st_mtime = mt; s.st = load_settings(); liquid.MODE = s.st.get('glass', 'clear'); s.apply_lock(); s.cache = {}; s.render()
+                s.st_mtime = mt; s.pinned = False; s.close_panel(now=True)
+                s.st = load_settings(); liquid.MODE = s.st.get('glass', 'clear'); s.apply_lock(); s.cache = {}; s.render()
         except Exception: pass
         s.root.after(2000, s.watch_settings)
 
 if __name__ == '__main__':
     # only one copy may run (two copies fought over the window)
     _mtx = k32.CreateMutexW(None, False, 'Local\\OctagonUsageRings')
-    if k32.GetLastError() == 183: raise SystemExit
-    try: Rings().root.mainloop()
+    if k32.GetLastError() == 183:
+        if '--settings' in sys.argv:  # Start-menu "Usage Rings Settings": ask the running copy to open its menu
+            u32.FindWindowW.restype = W.HWND; hw = u32.FindWindowW('OctagonUsageRings2', None)
+            if hw:
+                try: u32.AllowSetForegroundWindow(0xFFFFFFFF)  # ASFW_ANY: let the widget bring its menu to the front
+                except Exception: pass
+                u32.PostMessageW(hw, WM_SHOW_MENU, 0, 0)
+        raise SystemExit
+    # 20/12: pythonw has no console, so a hard crash (Python fatal error / Tcl panic -> abort) left no trace.
+    # faulthandler writes the stack of every thread to rings_fault.log when that happens.
+    try:
+        import faulthandler
+        _fault = open(os.path.join(HERE, 'rings_fault.log'), 'a', encoding='utf-8')
+        _fault.write(time.strftime('--- start %d/%m %H:%M:%S pid ') + str(os.getpid()) + ' ' + sys.executable + '\n'); _fault.flush()
+        faulthandler.enable(_fault, all_threads=True)
+    except Exception: pass
+    try:
+        app = Rings()
+        if '--settings' in sys.argv: app.root.after(1500, app.menu)  # was not running: start, then show settings
+        app.root.mainloop()
     except Exception: log('fatal', traceback.format_exc()); raise

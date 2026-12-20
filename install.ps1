@@ -14,5 +14,9 @@ python -m pip install --user --quiet -r (Join-Path $dest 'requirements.txt')
 Get-CimInstance Win32_Process -Filter "name='pythonw.exe'" | Where-Object { $_.CommandLine -match 'rings.py' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 $startup = [Environment]::GetFolderPath('Startup')
 Copy-Item (Join-Path $dest 'start.vbs') (Join-Path $startup 'LiquidGlassUsageRings.vbs') -Force
+# Start-menu shortcut 'Usage Rings Settings' (also: right-click the rings, click the tray icon, or Ctrl+Alt+U)
+$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Usage Rings Settings.lnk'))
+$lnk.TargetPath = 'wscript.exe'; $lnk.Arguments = '"' + (Join-Path $dest 'settings.vbs') + '"'; $lnk.WorkingDirectory = $dest
+$lnk.Description = 'Open the Usage Rings settings'; $lnk.Save()
 Start-Process wscript.exe -ArgumentList ('"' + (Join-Path $dest 'start.vbs') + '"')
-Write-Host 'Done. Hover the drops at the top-centre of your screen; drag to move, right-click for settings.' -ForegroundColor Green
+Write-Host 'Done. Hover the drops at the top-centre of your screen; drag to move. Settings: right-click, the tray icon, Ctrl+Alt+U, or Start > Usage Rings Settings.' -ForegroundColor Green
